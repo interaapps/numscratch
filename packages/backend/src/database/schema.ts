@@ -1,4 +1,4 @@
-import { bigint, boolean, index, longtext, mysqlTable, primaryKey, varchar } from 'drizzle-orm/mysql-core'
+import { bigint, boolean, index, longtext, mysqlTable, primaryKey, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 
 export const syncChanges = mysqlTable(
   'sync_changes',
@@ -34,3 +34,19 @@ export const documents = mysqlTable(
 )
 
 export type StoredDocument = typeof documents.$inferSelect
+
+export const documentShares = mysqlTable(
+  'document_shares',
+  {
+    token: varchar('token', { length: 64 }).notNull(),
+    ownerId: varchar('owner_id', { length: 128 }).notNull(),
+    documentId: varchar('document_id', { length: 64 }).notNull(),
+    createdAt: bigint('created_at', { mode: 'number', unsigned: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.token] }),
+    uniqueIndex('document_shares_owner_document_idx').on(table.ownerId, table.documentId),
+  ],
+)
+
+export type StoredDocumentShare = typeof documentShares.$inferSelect

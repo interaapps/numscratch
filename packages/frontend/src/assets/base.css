@@ -3,9 +3,114 @@
 @import "@tabler/icons-webfont/dist/tabler-icons.min.css";
 @import "tailwindcss";
 
+@theme inline {
+  --color-canvas: var(--app-canvas);
+  --color-surface: var(--app-surface);
+  --color-surface-muted: var(--app-surface-muted);
+  --color-surface-raised: var(--app-surface-raised);
+  --color-border: var(--app-border);
+  --color-border-strong: var(--app-border-strong);
+  --color-ink: var(--app-ink);
+  --color-ink-muted: var(--app-ink-muted);
+  --color-ink-subtle: var(--app-ink-subtle);
+  --color-accent: var(--app-accent);
+  --color-accent-hover: var(--app-accent-hover);
+  --color-accent-solid: var(--app-accent-solid);
+  --color-accent-solid-hover: var(--app-accent-solid-hover);
+  --color-accent-soft: var(--app-accent-soft);
+  --color-accent-soft-strong: var(--app-accent-soft-strong);
+  --color-warm: var(--app-warm);
+  --color-warm-soft: var(--app-warm-soft);
+  --color-hover: var(--app-hover);
+  --color-active: var(--app-active);
+  --color-line-hover: var(--app-line-hover);
+  --color-overlay: var(--app-overlay);
+  --color-selection: var(--app-selection);
+  --color-caret: var(--app-caret);
+  --color-syntax-comment: var(--app-syntax-comment);
+  --color-syntax-number: var(--app-syntax-number);
+  --color-syntax-operator: var(--app-syntax-operator);
+  --color-syntax-function: var(--app-syntax-function);
+  --color-syntax-identifier: var(--app-syntax-identifier);
+  --color-syntax-unit: var(--app-syntax-unit);
+  --color-syntax-keyword: var(--app-syntax-keyword);
+  --color-syntax-date: var(--app-syntax-date);
+}
+
 
 :root {
+  color-scheme: light;
   font-family: 'Nanum Myeongjo';
+
+  --app-canvas: var(--color-stone-50);
+  --app-surface: var(--color-white);
+  --app-surface-muted: var(--color-stone-100);
+  --app-surface-raised: var(--color-white);
+  --app-border: var(--color-stone-300);
+  --app-border-strong: var(--color-stone-400);
+  --app-ink: var(--color-stone-900);
+  --app-ink-muted: var(--color-stone-600);
+  --app-ink-subtle: var(--color-stone-500);
+  --app-accent: var(--color-emerald-800);
+  --app-accent-hover: var(--color-emerald-900);
+  --app-accent-solid: var(--color-emerald-800);
+  --app-accent-solid-hover: var(--color-emerald-900);
+  --app-accent-soft: var(--color-emerald-50);
+  --app-accent-soft-strong: var(--color-emerald-100);
+  --app-warm: var(--color-amber-800);
+  --app-warm-soft: var(--color-amber-50);
+  --app-hover: rgb(0 0 0 / 0.05);
+  --app-active: rgb(0 0 0 / 0.07);
+  --app-line-hover: rgb(180 83 9 / 0.08);
+  --app-overlay: rgb(0 0 0 / 0.24);
+  --app-selection: rgb(59 130 246 / 0.22);
+  --app-caret: var(--color-orange-600);
+  --app-syntax-comment: var(--color-stone-500);
+  --app-syntax-number: var(--color-orange-700);
+  --app-syntax-operator: var(--color-stone-600);
+  --app-syntax-function: var(--color-pink-700);
+  --app-syntax-identifier: var(--color-blue-700);
+  --app-syntax-unit: var(--color-emerald-800);
+  --app-syntax-keyword: var(--color-amber-700);
+  --app-syntax-date: var(--color-violet-700);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --app-canvas: var(--color-stone-950);
+    --app-surface: var(--color-stone-900);
+    --app-surface-muted: var(--color-stone-950);
+    --app-surface-raised: var(--color-stone-800);
+    --app-border: var(--color-stone-700);
+    --app-border-strong: var(--color-stone-600);
+    --app-ink: var(--color-stone-100);
+    --app-ink-muted: var(--color-stone-400);
+    --app-ink-subtle: var(--color-stone-500);
+    --app-accent: var(--color-emerald-400);
+    --app-accent-hover: var(--color-emerald-300);
+    --app-accent-solid: var(--color-emerald-700);
+    --app-accent-solid-hover: var(--color-emerald-600);
+    --app-accent-soft: color-mix(in srgb, var(--color-emerald-900) 45%, transparent);
+    --app-accent-soft-strong: color-mix(in srgb, var(--color-emerald-800) 45%, transparent);
+    --app-warm: var(--color-amber-400);
+    --app-warm-soft: color-mix(in srgb, var(--color-amber-900) 40%, transparent);
+    --app-hover: rgb(255 255 255 / 0.06);
+    --app-active: rgb(255 255 255 / 0.1);
+    --app-line-hover: rgb(245 158 11 / 0.08);
+    --app-overlay: rgb(0 0 0 / 0.62);
+    --app-selection: rgb(96 165 250 / 0.3);
+    --app-caret: var(--color-orange-400);
+    --app-syntax-comment: var(--color-stone-500);
+    --app-syntax-number: var(--color-orange-400);
+    --app-syntax-operator: var(--color-stone-400);
+    --app-syntax-function: var(--color-pink-400);
+    --app-syntax-identifier: var(--color-blue-400);
+    --app-syntax-unit: var(--color-emerald-400);
+    --app-syntax-keyword: var(--color-amber-400);
+    --app-syntax-date: var(--color-violet-400);
+  }
 }
 
 .font-mono {
@@ -13,5 +118,5 @@
 }
 
 #app, body, html {
-  @apply h-full;
+  @apply h-full bg-canvas text-ink;
 }

@@ -12,6 +12,7 @@ Numscratch is a local-first text calculator. Expressions are written on the left
 - Local document persistence in IndexedDB through RxDB
 - Optional OAuth2 login with InteraApps Accounts
 - Conflict-aware, checkpoint-based cloud replication
+- Revocable, read-only share links with live and presentation views
 - A single production container that serves the API and built frontend
 
 ## Architecture
@@ -22,7 +23,8 @@ Browser
   RxDB + IndexedDB             Always available, including offline
        │
        ├── HTTP push/pull      /api/v1/sync/*
-       └── SSE invalidation    reconnect + RESYNC
+       ├── SSE invalidation    reconnect + RESYNC
+       └── Public share SSE    read-only document snapshots
                 │
 NestJS API
   InteraApps OAuth2 guard
@@ -111,8 +113,13 @@ All API routes start with `/api/v1`.
 | `GET` | `/api/v1/sync/pull` | Pull a checkpointed document batch |
 | `POST` | `/api/v1/sync/push` | Push RxDB write rows and return conflicts |
 | `GET` | `/api/v1/sync/stream` | Receive SSE resync notifications |
+| `GET` | `/api/v1/shares/document/:documentId` | Return a document's share link |
+| `POST` | `/api/v1/shares` | Create an authenticated read-only share link |
+| `DELETE` | `/api/v1/shares/:token` | Revoke an owned share link |
+| `GET` | `/api/v1/shares/:token` | Read a public shared document snapshot |
+| `GET` | `/api/v1/shares/:token/stream` | Receive public read-only live updates over SSE |
 
-The sync routes require a valid InteraApps session. Push batches, field lengths, ownership, request origins, and document identifiers are validated by the backend.
+The sync routes and share-management routes require a valid InteraApps session. Public share reads are authorized by an unguessable 192-bit token and never expose account data. Push batches, field lengths, ownership, request origins, and document identifiers are validated by the backend.
 
 Exchange rates come from `https://api.frankfurter.dev/v2/rates`. The backend deduplicates concurrent refreshes, honors upstream cache headers and ETags, and serves the last successful response for up to seven days when the provider is unavailable. Historical chart requests are fetched in bounded chunks and cached separately so long time ranges do not overload the provider. The frontend refreshes current rates hourly and keeps its last rate set in browser storage for offline use. Cache durations, stale windows, request timeouts, and the upstream URL can be configured through the `EXCHANGE_RATE_*` and `FRANKFURTER_RATES_URL` variables documented in `packages/backend/.env.example`.
 

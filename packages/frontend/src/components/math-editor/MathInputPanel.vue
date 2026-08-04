@@ -159,24 +159,24 @@ function insertExample(example: ExampleEntry): void {
 <template>
   <section
     id="math-input-panel"
-    class="relative z-20 flex h-[min(23rem,70vh)] min-h-0 w-full shrink-0 flex-col border-t border-[#d3d2ca] bg-[#f9f9f5] shadow-[0_-18px_45px_rgb(35_35_31_/_13%)]"
+    class="relative z-20 flex h-[min(23rem,70vh)] min-h-0 w-full shrink-0 flex-col border-t border-border bg-surface-muted shadow-2xl"
     role="region"
     aria-labelledby="math-input-panel-title"
     @keydown.esc="emit('close')"
   >
-    <header class="flex shrink-0 items-center justify-between border-b border-[#deded8] px-4 py-2.5">
+    <header class="flex shrink-0 items-center justify-between border-b border-border px-4 py-2.5">
       <div class="flex min-w-0 items-center gap-2.5">
-        <span class="grid size-7 place-items-center rounded-md bg-[#e7eee9] text-[#365f55]" aria-hidden="true">
+        <span class="grid size-7 place-items-center rounded-md bg-accent-soft-strong text-accent" aria-hidden="true">
           <i class="ti ti-book-2 text-base" />
         </span>
         <div class="min-w-0">
-          <h2 id="math-input-panel-title" class="text-sm font-semibold text-[#34342f]">Math input</h2>
-          <p class="text-[0.68rem] text-[#85847b]">Insert symbols, functions, units, and currencies</p>
+          <h2 id="math-input-panel-title" class="text-sm font-semibold text-ink">Math input</h2>
+          <p class="text-[0.68rem] text-ink-subtle">Insert symbols, functions, units, and currencies</p>
         </div>
       </div>
       <button
         type="button"
-        class="grid size-8 place-items-center rounded-md text-[#737269] hover:bg-black/5 hover:text-[#34342f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#537d72]"
+        class="grid size-8 place-items-center rounded-md text-ink-muted hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         aria-label="Close math input"
         title="Close"
         @click="emit('close')"
@@ -186,14 +186,14 @@ function insertExample(example: ExampleEntry): void {
     </header>
 
     <div class="grid min-h-0 flex-1 grid-cols-[minmax(22rem,0.9fr)_minmax(24rem,1.25fr)] max-[900px]:grid-cols-1 max-[900px]:overflow-y-auto">
-      <fieldset class="min-w-0 overflow-y-auto border-r border-[#deded8] p-4 max-[900px]:border-r-0 max-[900px]:border-b">
+      <fieldset class="min-w-0 overflow-y-auto border-r border-border p-4 max-[900px]:border-r-0 max-[900px]:border-b">
         <div class="grid grid-cols-6 gap-1.5">
           <button
             v-for="key in mathKeys"
             :key="`${key.label}-${key.ariaLabel}`"
             type="button"
-            class="font-mono grid min-h-10 place-items-center rounded-md border border-[#deded8] bg-[#fffffc] px-1 text-sm font-medium text-[#45453f] shadow-sm transition hover:border-[#b9c9c3] hover:bg-[#f0f5f2] active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#537d72]"
-            :class="key.accent ? 'text-[#2e6559]' : undefined"
+            class="font-mono grid min-h-10 place-items-center rounded-md border border-border bg-surface px-1 text-sm font-medium text-ink shadow-sm transition hover:border-border-strong hover:bg-accent-soft active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+            :class="key.accent ? 'text-accent' : undefined"
             :aria-label="key.ariaLabel"
             :title="key.ariaLabel"
             @click="emit('input', key)"
@@ -211,8 +211,8 @@ function insertExample(example: ExampleEntry): void {
               v-for="category in categories"
               :key="category.value"
               type="button"
-              class="shrink-0 rounded-md px-2.5 py-1 text-[0.7rem] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#537d72]"
-              :class="activeCategory === category.value ? 'bg-[#365f55] text-white' : 'bg-black/[0.035] text-[#696860] hover:bg-black/[0.065]'"
+              class="shrink-0 rounded-md px-2.5 py-1 text-[0.7rem] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+              :class="activeCategory === category.value ? 'bg-accent-solid text-white' : 'bg-hover text-ink-muted hover:bg-active'"
               :aria-pressed="activeCategory === category.value"
               @click="activeCategory = category.value"
             >
@@ -222,11 +222,11 @@ function insertExample(example: ExampleEntry): void {
 
           <label class="relative min-w-44 flex-1 sm:max-w-64">
             <span class="sr-only">Search math library</span>
-            <i class="ti ti-search pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-[#9a998f]" aria-hidden="true" />
+            <i class="ti ti-search pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-ink-subtle" aria-hidden="true" />
             <input
               v-model="query"
               type="search"
-              class="font-mono w-full rounded-md border border-[#d6d5cb] bg-[#fffffc] py-1.5 pr-2.5 pl-8 text-xs text-[#45453f] outline-none placeholder:text-[#aaa99f] focus:border-[#78998f] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#537d72]"
+              class="font-mono w-full rounded-md border border-border bg-surface py-1.5 pr-2.5 pl-8 text-xs text-ink outline-none placeholder:text-ink-subtle focus:border-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
               placeholder="Search library…"
             />
           </label>
@@ -245,18 +245,18 @@ function insertExample(example: ExampleEntry): void {
               v-for="example in filteredExamples"
               :key="example.title"
               type="button"
-              class="group min-w-0 rounded-lg border border-[#deded8] bg-[#fffffc] p-3 text-left transition-colors hover:border-[#b9c9c3] hover:bg-[#f5f8f6] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#537d72]"
+              class="group min-w-0 rounded-lg border border-border bg-surface p-3 text-left transition-colors hover:border-border-strong hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
               :aria-label="`Insert ${example.title} example`"
               @click="insertExample(example)"
             >
               <span class="mb-2 flex items-center gap-2">
-                <span class="grid size-7 place-items-center rounded-md bg-[#e7eee9] text-[#365f55]" aria-hidden="true">
+                <span class="grid size-7 place-items-center rounded-md bg-accent-soft-strong text-accent" aria-hidden="true">
                   <i class="ti text-base" :class="example.icon" />
                 </span>
-                <strong class="text-xs font-semibold text-[#45453f]">{{ example.title }}</strong>
+                <strong class="text-xs font-semibold text-ink">{{ example.title }}</strong>
               </span>
-              <small class="mb-2 block text-[0.65rem] text-[#85847b]">{{ example.detail }}</small>
-              <code class="font-mono block overflow-hidden text-[0.65rem] leading-relaxed whitespace-pre text-[#67675f]">{{ example.text }}</code>
+              <small class="mb-2 block text-[0.65rem] text-ink-subtle">{{ example.detail }}</small>
+              <code class="font-mono block overflow-hidden text-[0.65rem] leading-relaxed whitespace-pre text-ink-muted">{{ example.text }}</code>
             </button>
           </div>
           <div v-else-if="filteredCompletions.length > 0" class="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-1.5">
@@ -264,19 +264,19 @@ function insertExample(example: ExampleEntry): void {
               v-for="entry in filteredCompletions"
               :key="`${entry.completion.kind}-${entry.completion.label}`"
               type="button"
-              class="group flex min-w-0 items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left transition-colors hover:border-[#d8dfdc] hover:bg-[#fffffc] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#537d72]"
+              class="group flex min-w-0 items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left transition-colors hover:border-border hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
               @click="insertCompletion(entry.completion)"
             >
-              <span class="grid size-6 shrink-0 place-items-center rounded bg-[#eeeae1] text-[0.62rem] font-bold text-[#806148] uppercase" aria-hidden="true">
+              <span class="grid size-6 shrink-0 place-items-center rounded bg-warm-soft text-[0.62rem] font-bold text-warm uppercase" aria-hidden="true">
                 {{ entry.icon }}
               </span>
               <span class="min-w-0">
-                <strong class="font-mono block truncate text-xs font-medium text-[#45453f]">{{ entry.completion.label }}</strong>
-                <small class="block truncate text-[0.62rem] text-[#929188]">{{ entry.detail }}</small>
+                <strong class="font-mono block truncate text-xs font-medium text-ink">{{ entry.completion.label }}</strong>
+                <small class="block truncate text-[0.62rem] text-ink-subtle">{{ entry.detail }}</small>
               </span>
             </button>
           </div>
-          <p v-else class="py-8 text-center text-xs text-[#929188]">No matching library entries.</p>
+          <p v-else class="py-8 text-center text-xs text-ink-subtle">No matching library entries.</p>
         </div>
       </section>
     </div>

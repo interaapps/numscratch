@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { MathDocument } from '@numscratch/math-engine'
 import type { NumscratchDocumentData } from '@/database/documents'
 import AppDialog from '@/components/AppDialog.vue'
+import { copyText } from '@/services/clipboard'
 
 type PaletteAction = 'create' | 'toggle-sidebar' | 'math-input'
 
@@ -111,29 +112,13 @@ function runItem(item: PaletteItem): void {
   emit('close')
 }
 
-function copyWithFallback(value: string): void {
-  const clipboardInput = document.createElement('textarea')
-  clipboardInput.value = value
-  clipboardInput.setAttribute('readonly', '')
-  clipboardInput.style.position = 'fixed'
-  clipboardInput.style.opacity = '0'
-  document.body.appendChild(clipboardInput)
-  clipboardInput.select()
-  document.execCommand('copy')
-  clipboardInput.remove()
-}
-
 async function copyCalculation(): Promise<void> {
   const result = calculationResult.value
   if (!result) return
   try {
-    await navigator.clipboard.writeText(result)
+    await copyText(result)
   } catch {
-    try {
-      copyWithFallback(result)
-    } catch {
-      // The modal still closes if the browser denies both clipboard methods.
-    }
+    // The modal still closes if the browser denies both clipboard methods.
   }
   emit('close')
 }
@@ -159,20 +144,20 @@ void nextTick(() => searchInput.value?.focus())
 
 <template>
   <AppDialog aria-label="Search Numscratch" @close="emit('close')">
-    <div class="overflow-hidden rounded-xl border border-[#d2d2ca] bg-[#fffffc] shadow-2xl">
-      <label class="flex items-center gap-3 border-b border-[#deded8] px-4">
-        <i class="ti ti-search text-lg text-[#77766e]" aria-hidden="true" />
+    <div class="overflow-hidden rounded-xl border border-border bg-surface shadow-2xl">
+      <label class="flex items-center gap-3 border-b border-border px-4">
+        <i class="ti ti-search text-lg text-ink-muted" aria-hidden="true" />
         <span class="sr-only">Search documents and commands</span>
         <input
           ref="searchInput"
           v-model="query"
           type="search"
-          class="h-13 min-w-0 flex-1 bg-transparent text-sm text-[#34342f] outline-none placeholder:text-[#99988f]"
+          class="h-13 min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-subtle"
           placeholder="Search documents and commands…"
           autocomplete="off"
           @keydown="handleKeydown"
         />
-        <kbd class="rounded border border-[#d8d7cf] bg-[#f4f4ef] px-1.5 py-0.5 text-[0.62rem] text-[#77766e]">Esc</kbd>
+        <kbd class="rounded border border-border bg-surface-muted px-1.5 py-0.5 text-[0.62rem] text-ink-muted">Esc</kbd>
       </label>
 
       <div class="max-h-[min(27rem,65vh)] overflow-y-auto p-2" role="listbox" aria-label="Search results">
@@ -183,46 +168,46 @@ void nextTick(() => searchInput.value?.focus())
           type="button"
           role="option"
           :aria-selected="selectedIndex === index"
-          class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#537d72]"
-          :class="selectedIndex === index ? 'bg-[#e9f0ec]' : 'hover:bg-black/[0.035]'"
+          class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
+          :class="selectedIndex === index ? 'bg-accent-soft' : 'hover:bg-hover'"
           @click="runItem(item)"
           @mouseenter="selectedIndex = index"
         >
-          <span class="grid size-8 shrink-0 place-items-center rounded-md bg-[#f0eee7] text-[#6b665b]" aria-hidden="true">
+          <span class="grid size-8 shrink-0 place-items-center rounded-md bg-warm-soft text-warm" aria-hidden="true">
             <i class="ti text-base" :class="item.icon" />
           </span>
           <span class="min-w-0 flex-1">
-            <strong class="block truncate text-sm font-medium text-[#3e3e38]">{{ item.label }}</strong>
-            <small class="block truncate text-[0.68rem] text-[#89887f]">{{ item.detail }}</small>
+            <strong class="block truncate text-sm font-medium text-ink">{{ item.label }}</strong>
+            <small class="block truncate text-[0.68rem] text-ink-subtle">{{ item.detail }}</small>
           </span>
-          <kbd v-if="item.shortcut" class="shrink-0 rounded border border-[#d8d7cf] bg-white px-1.5 py-0.5 text-[0.62rem] text-[#77766e]">
+          <kbd v-if="item.shortcut" class="shrink-0 rounded border border-border bg-surface px-1.5 py-0.5 text-[0.62rem] text-ink-muted">
             {{ item.shortcut }}
           </kbd>
         </button>
 
         <div
           v-if="calculationResult"
-          class="flex items-center gap-3 rounded-lg bg-[#edf3ef] px-3 py-3"
+          class="flex items-center gap-3 rounded-lg bg-accent-soft px-3 py-3"
           role="status"
           aria-live="polite"
         >
-          <span class="grid size-9 shrink-0 place-items-center rounded-md bg-[#dce9e3] text-[#365f55]" aria-hidden="true">
+          <span class="grid size-9 shrink-0 place-items-center rounded-md bg-accent-soft-strong text-accent" aria-hidden="true">
             <i class="ti ti-calculator text-lg" />
           </span>
           <span class="min-w-0 flex-1">
-            <small class="font-mono block truncate text-[0.68rem] text-[#77766e]">{{ query.trim() }}</small>
-            <strong class="font-mono block truncate text-base font-semibold text-[#31584f]">
+            <small class="font-mono block truncate text-[0.68rem] text-ink-muted">{{ query.trim() }}</small>
+            <strong class="font-mono block truncate text-base font-semibold text-accent">
               = {{ calculationResult }}
             </strong>
           </span>
         </div>
 
-        <p v-else-if="filteredItems.length === 0" class="px-4 py-10 text-center text-sm text-[#89887f]">
+        <p v-else-if="filteredItems.length === 0" class="px-4 py-10 text-center text-sm text-ink-subtle">
           No matching documents or commands.
         </p>
       </div>
 
-      <footer class="flex items-center gap-4 border-t border-[#deded8] px-4 py-2 text-[0.62rem] text-[#85847b]">
+      <footer class="flex items-center gap-4 border-t border-border px-4 py-2 text-[0.62rem] text-ink-subtle">
         <template v-if="filteredItems.length > 0">
           <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
           <span><kbd>↵</kbd> Open</span>

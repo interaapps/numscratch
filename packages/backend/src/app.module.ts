@@ -8,12 +8,14 @@ import { HealthController } from './health.controller'
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module'
 import { OriginMiddleware } from './security/origin.middleware'
 import { SyncModule } from './sync/sync.module'
+import { SharesModule } from './shares/shares.module'
 
 @Module({
   imports: [
     DatabaseModule,
     AuthModule,
     SyncModule,
+    SharesModule,
     ExchangeRatesModule,
     ServeStaticModule.forRoot({
       rootPath: environment.staticRoot ?? join(process.cwd(), 'public'),

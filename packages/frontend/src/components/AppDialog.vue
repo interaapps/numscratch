@@ -83,7 +83,7 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div
       class="fixed inset-0 z-[100]"
-      :class="fullscreen ? 'bg-[#fffffc]' : 'grid place-items-center bg-black/20 p-6 backdrop-blur-[2px]'"
+      :class="fullscreen ? 'bg-surface' : 'grid place-items-center bg-overlay p-6 backdrop-blur-[2px]'"
     >
       <div
         ref="dialog"

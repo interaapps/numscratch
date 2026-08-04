@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { RouterView, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { RouterView, useRoute, useRouter } from 'vue-router'
+import type { NumscratchDocumentData } from '@/database/documents'
 import { storeToRefs } from 'pinia'
 import DocumentSidebar from '@/components/DocumentSidebar.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
 import PwaUpdateNotice from '@/components/PwaUpdateNotice.vue'
 import SyncMigrationDialog from '@/components/SyncMigrationDialog.vue'
+import ShareDocumentDialog from '@/components/ShareDocumentDialog.vue'
 import {
   activatePwaUpdate,
   dismissOfflineReady,
@@ -16,9 +18,11 @@ import { useWorkspaceStore } from '@/stores/workspace'
 
 const workspace = useWorkspaceStore()
 const router = useRouter()
+const route = useRoute()
 const SIDEBAR_COLLAPSED_KEY = 'numscratch.sidebarCollapsed'
 const sidebarCollapsed = ref(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true')
 const commandPaletteOpen = ref(false)
+const sharedDocumentId = ref<string | null>(null)
 const { offlineReady, updateAvailable, updating } = usePwaUpdateState()
 const {
   activeDocumentId,
@@ -31,6 +35,12 @@ const {
   user,
   visibleDocuments,
 } = storeToRefs(workspace)
+const isSharedRoute = computed(
+  () => route.name === 'shared-document' || route.path.startsWith('/share/'),
+)
+const sharedDocument = computed<NumscratchDocumentData | null>(() =>
+  visibleDocuments.value.find((document) => document.id === sharedDocumentId.value) ?? null,
+)
 
 const syncIcon = computed(() => {
   switch (syncStatus.value) {
@@ -70,6 +80,11 @@ function openDocument(id: string): void {
   void router.push({ name: 'document', params: { documentId: id } })
 }
 
+function openShareDialog(id: string): void {
+  sharedDocumentId.value = id
+  void workspace.flushDocument(id)
+}
+
 async function createDocument(): Promise<void> {
   const id = (await workspace.createDocument()) || activeDocumentId.value
   if (!id) return
@@ -95,6 +110,7 @@ function switchDocument(direction: -1 | 1): void {
 }
 
 function handleGlobalShortcut(event: KeyboardEvent): void {
+  if (isSharedRoute.value) return
   if (event.defaultPrevented || event.repeat) return
   const commandKey = event.ctrlKey || event.metaKey
   if (commandKey && event.key.toLowerCase() === 'k') {
@@ -129,9 +145,13 @@ async function applyPwaUpdate(): Promise<void> {
 
 onMounted(() => {
   startPwaUpdateChecks()
-  void workspace.initialize()
+  if (!isSharedRoute.value) void workspace.initialize()
   window.addEventListener('pagehide', flushActiveDocument)
   window.addEventListener('keydown', handleGlobalShortcut)
+})
+
+watch(isSharedRoute, (shared) => {
+  if (!shared) void workspace.initialize()
 })
 
 onBeforeUnmount(() => {
@@ -142,8 +162,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex size-full min-w-0 bg-white">
+  <div class="flex size-full min-w-0 bg-surface">
     <DocumentSidebar
+      v-if="!isSharedRoute"
       :collapsed="sidebarCollapsed"
       :documents="visibleDocuments"
       :active-document-id="activeDocumentId"
@@ -159,6 +180,7 @@ onBeforeUnmount(() => {
       @logout="workspace.logout"
       @open="openDocument"
       @search="commandPaletteOpen = true"
+      @share="openShareDialog"
       @toggle="toggleSidebar"
     />
 
@@ -182,7 +204,7 @@ onBeforeUnmount(() => {
     />
 
     <CommandPalette
-      v-if="commandPaletteOpen"
+      v-if="commandPaletteOpen && !isSharedRoute"
       :documents="visibleDocuments"
       :currency-rates="currencyRates"
       :active-document-id="activeDocumentId"
@@ -192,6 +214,14 @@ onBeforeUnmount(() => {
       @math-input="toggleMathInput"
       @open="openDocument"
       @toggle-sidebar="toggleSidebar"
+    />
+
+    <ShareDocumentDialog
+      v-if="sharedDocument && !isSharedRoute"
+      :document-id="sharedDocument.id"
+      :document-title="sharedDocument.title"
+      :sync-status="syncStatus"
+      @close="sharedDocumentId = null"
     />
   </div>
 </template>

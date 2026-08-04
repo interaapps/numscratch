@@ -16,11 +16,11 @@ function featureLabel(feature: FunctionGraphFeature): string {
 }
 
 function featureColor(feature: FunctionGraphFeature): string {
-  if (feature.kinds.includes('local-maximum')) return '#b14b3b'
-  if (feature.kinds.includes('local-minimum')) return '#456d91'
-  if (feature.kinds.includes('root')) return '#b7791f'
-  if (feature.kinds.includes('inflection')) return '#8b5a91'
-  return '#77746b'
+  if (feature.kinds.includes('local-maximum')) return '#ef4444'
+  if (feature.kinds.includes('local-minimum')) return '#3b82f6'
+  if (feature.kinds.includes('root')) return '#f59e0b'
+  if (feature.kinds.includes('inflection')) return '#8b5cf6'
+  return '#78716c'
 }
 
 function graphCoordinate(value: number): string {
@@ -48,15 +48,12 @@ export function createLineChartOption(
       name: xAxisName,
       nameLocation: 'middle',
       nameGap: 34,
-      axisLine: { lineStyle: { color: '#aaa99f' } },
-      splitLine: { lineStyle: { color: '#eeeee8' } },
     },
     yAxis: {
       type: 'value',
       scale: true,
       axisLabel: valueFormatter ? { formatter: (value: number) => valueFormatter(value) } : undefined,
-      axisLine: { show: true, lineStyle: { color: '#aaa99f' } },
-      splitLine: { lineStyle: { color: '#e8e8e1' } },
+      axisLine: { show: true },
     },
     dataZoom: [
       { type: 'inside', filterMode: 'none' },
@@ -64,8 +61,6 @@ export function createLineChartOption(
         type: 'slider',
         height: 20,
         bottom: 12,
-        borderColor: '#deded8',
-        fillerColor: 'rgba(54,95,85,0.12)',
       },
     ],
     series: [
@@ -76,9 +71,8 @@ export function createLineChartOption(
         showSymbol: false,
         connectNulls: false,
         sampling: 'lttb',
-        lineStyle: { color: '#365f55', width: 2.5 },
-        itemStyle: { color: '#365f55' },
-        areaStyle: { color: 'rgba(54,95,85,0.08)' },
+        lineStyle: { width: 2.5 },
+        areaStyle: { opacity: 0.08 },
         markPoint:
           features.length > 0
             ? {
@@ -94,7 +88,6 @@ export function createLineChartOption(
                   },
                   itemStyle: {
                     color: featureColor(feature),
-                    borderColor: '#fffffc',
                     borderWidth: 2,
                   },
                   label: { show: false },

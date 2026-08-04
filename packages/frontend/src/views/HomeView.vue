@@ -51,7 +51,7 @@ watch(
       :model-value="activeDocument.content"
       @update:model-value="workspace.queueDocumentContent(activeDocument.id, $event)"
     />
-    <div v-else class="grid size-full place-items-center text-sm text-neutral-400">
+    <div v-else class="grid size-full place-items-center text-sm text-ink-subtle">
       {{
         initialized && visibleDocuments.length === 0
           ? 'Create a document to start calculating.'

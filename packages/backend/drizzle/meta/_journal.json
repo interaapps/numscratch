@@ -8,6 +8,13 @@
       "when": 1785862131436,
       "tag": "0000_even_tempest",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1785875192746,
+      "tag": "0001_pink_reaper",
+      "breakpoints": true
     }
   ]
 }

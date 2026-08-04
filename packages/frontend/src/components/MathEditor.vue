@@ -30,6 +30,7 @@ interface CompletionContext {
 const props = defineProps<{
   modelValue: string
   currencyRates?: Readonly<Record<string, number>>
+  readOnly?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
@@ -467,6 +468,7 @@ onMounted(() => window.addEventListener('numscratch:toggle-math-input', handleMa
 onBeforeUnmount(() => window.removeEventListener('numscratch:toggle-math-input', handleMathInputShortcut))
 
 function handleKeydown(event: KeyboardEvent): void {
+  if (props.readOnly) return
   if (event.key === 'Tab') {
     event.preventDefault()
     insertIndentation()
@@ -537,7 +539,7 @@ watch(
 
 <template>
   <section
-    class="relative flex h-full w-full min-w-0 flex-col overflow-hidden text-[#252521] [--line-height:2rem]"
+    class="relative flex h-full w-full min-w-0 flex-col overflow-hidden text-ink [--line-height:2rem]"
     aria-label="Numscratch calculator"
   >
     <div
@@ -547,15 +549,15 @@ watch(
       @mousemove="handleWorkspacePointer"
     >
       <div
-        class="pointer-events-none absolute inset-x-0 top-0 z-[3] h-[var(--line-height)] bg-[rgb(170_132_72_/_8%)] opacity-0 transition-[transform,opacity] duration-150 ease-out"
+        class="pointer-events-none absolute inset-x-0 top-0 z-[3] h-[var(--line-height)] bg-line-hover opacity-0 transition-[transform,opacity] duration-150 ease-out"
         :class="{ 'opacity-100': hoveredLineVisible }"
         :style="{ transform: `translateY(${hoveredLineTop}px)` }"
         aria-hidden="true"
       />
-      <div ref="editorPane" class="relative min-h-0 min-w-0 overflow-hidden border-r border-[#deded8]">
+      <div ref="editorPane" class="relative min-h-0 min-w-0 overflow-hidden border-r border-border">
         <pre
           ref="highlightLayer"
-          class="font-mono pointer-events-none absolute inset-0 z-[1] m-0 block h-full w-full overflow-hidden border-0 bg-transparent px-4 py-3 text-[0.9rem] leading-[var(--line-height)] font-normal whitespace-pre text-[#2d2d29] [tab-size:2]"
+          class="font-mono pointer-events-none absolute inset-0 z-[1] m-0 block h-full w-full overflow-hidden border-0 bg-transparent px-4 py-3 text-[0.9rem] leading-[var(--line-height)] font-normal whitespace-pre text-ink [tab-size:2]"
           aria-hidden="true"
         ><code class="font-mono"><span
           v-for="(token, index) in highlightedTokens"
@@ -576,8 +578,9 @@ watch(
           autocapitalize="off"
           placeholder="Type a calculation…"
           spellcheck="false"
+          :readonly="readOnly"
           wrap="off"
-          class="font-mono absolute inset-0 z-[2] m-0 block h-full w-full resize-none border-0 bg-transparent px-4 py-3 text-[0.9rem] leading-[var(--line-height)] font-normal whitespace-pre text-transparent caret-[#db5d36] outline-0 [tab-size:2] [-webkit-text-fill-color:transparent] selection:bg-[rgb(72_112_155_/_22%)] placeholder:text-[#aaa99f] [&::placeholder]:[-webkit-text-fill-color:#aaa99f]"
+          class="font-mono absolute inset-0 z-[2] m-0 block h-full w-full resize-none border-0 bg-transparent px-4 py-3 text-[0.9rem] leading-[var(--line-height)] font-normal whitespace-pre text-transparent caret-caret outline-0 [tab-size:2] [-webkit-text-fill-color:transparent] selection:bg-selection placeholder:text-ink-subtle [&::placeholder]:[-webkit-text-fill-color:var(--app-ink-subtle)]"
           @blur="handleBlur"
           @click="closeAutocomplete"
           @input="updateDocument"
@@ -597,7 +600,7 @@ watch(
 
       <div
         ref="results"
-        class="font-mono min-h-0 min-w-0 overflow-x-auto overflow-y-hidden bg-white px-4 py-3 text-[0.9rem] leading-[var(--line-height)] text-[#56564f]"
+        class="font-mono min-h-0 min-w-0 overflow-x-auto overflow-y-hidden bg-surface px-4 py-3 text-[0.9rem] leading-[var(--line-height)] text-ink-muted"
       >
         <MathResults
           :lines="snapshot.lines"
@@ -608,10 +611,10 @@ watch(
     </div>
 
     <button
-      v-show="!inputPanelOpen"
+      v-show="!inputPanelOpen && !readOnly"
       ref="inputPanelButton"
       type="button"
-      class="absolute bottom-4 left-4 z-30 grid size-11 place-items-center rounded-full border border-[#d3d2ca] bg-[#fffffc] text-[#365f55] shadow-[0_8px_24px_rgb(35_35_31_/_18%)] transition-[opacity,background-color,color,transform] duration-200 hover:-translate-y-0.5 hover:bg-[#edf3ef] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#537d72]"
+      class="absolute bottom-4 left-4 z-30 grid size-11 place-items-center rounded-full border border-border bg-surface-raised text-accent shadow-xl transition-[opacity,background-color,color,transform] duration-200 hover:-translate-y-0.5 hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent"
       :aria-expanded="inputPanelOpen"
       aria-controls="math-input-panel"
       aria-label="Open math input"
@@ -662,40 +665,43 @@ watch(
 @reference "../assets/main.css";
 
 .syntax-comment {
-  @apply text-[#98978d] italic;
+  @apply text-syntax-comment italic;
 }
 
-.syntax-number,
+.syntax-number {
+  @apply text-syntax-number;
+}
+
 .syntax-date {
-  @apply text-[#a65d3f];
+  @apply text-syntax-date;
 }
 
 .syntax-operator {
-  @apply font-semibold text-[#77746b];
+  @apply font-semibold text-syntax-operator;
 }
 
 .syntax-keyword {
-  @apply font-semibold text-[#9a4f72];
+  @apply font-semibold text-syntax-keyword;
 }
 
 .syntax-function {
-  @apply text-[#456d91];
+  @apply text-syntax-function;
 }
 
 .syntax-variable,
 .syntax-identifier {
-  @apply text-[#365f55];
+  @apply text-syntax-identifier;
 }
 
 .syntax-unit {
-  @apply text-[#9a7138];
+  @apply text-syntax-unit;
 }
 
 .syntax-currency {
-  @apply font-semibold text-[#8a6634];
+  @apply font-semibold text-syntax-keyword;
 }
 
 .syntax-constant {
-  @apply text-[#74598f];
+  @apply text-syntax-date;
 }
 </style>

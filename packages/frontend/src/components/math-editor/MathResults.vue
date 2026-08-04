@@ -21,12 +21,12 @@ function canOpenGraph(value: RuntimeValue | undefined): boolean {
       class="flex h-[var(--line-height)] min-w-max items-baseline gap-[0.65rem] whitespace-nowrap"
       :title="lineIndex === activeCompletionLine ? undefined : line.error"
     >
-      <span v-if="line.error && lineIndex !== activeCompletionLine" class="w-3 text-[#b14b3b] select-none" aria-hidden="true">!</span>
-      <span v-else-if="line.formatted" class="w-3 text-[#b0afa6] select-none" aria-hidden="true">=</span>
+      <span v-if="line.error && lineIndex !== activeCompletionLine" class="w-3 text-red-700 select-none dark:text-red-400" aria-hidden="true">!</span>
+      <span v-else-if="line.formatted" class="w-3 text-ink-subtle select-none" aria-hidden="true">=</span>
       <button
         v-if="!line.error && lineIndex !== activeCompletionLine && canOpenGraph(line.value)"
         type="button"
-        class="group/result -mx-1 inline-flex items-center gap-1.5 rounded px-1 font-medium text-[#2e6559] transition-colors hover:bg-[#edf3ef] hover:text-[#214d44] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#537d72]"
+        class="group/result -mx-1 inline-flex items-center gap-1.5 rounded px-1 font-medium text-accent transition-colors hover:bg-accent-soft hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
         :aria-label="line.value?.kind === 'function' ? `${line.formatted}. Open function graph` : `${line.formatted}. Open currency history`"
         :title="line.value?.kind === 'function' ? 'Open function graph' : 'Open currency history'"
         @click="emit('openGraph', line)"
@@ -38,8 +38,8 @@ function canOpenGraph(value: RuntimeValue | undefined): boolean {
         v-else
         class="font-medium"
         :class="line.error && lineIndex !== activeCompletionLine
-          ? 'max-w-[28rem] overflow-hidden text-ellipsis text-[#b14b3b]'
-          : 'text-[#2e6559]'"
+          ? 'max-w-[28rem] overflow-hidden text-ellipsis text-red-700 dark:text-red-400'
+          : 'text-accent'"
         :role="line.error && lineIndex !== activeCompletionLine ? 'alert' : undefined"
       >{{ lineIndex === activeCompletionLine ? '' : line.error || line.formatted }}</span>
     </div>
