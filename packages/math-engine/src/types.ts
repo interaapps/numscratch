@@ -1,0 +1,223 @@
+export type DimensionKey = 'length' | 'mass' | 'time'
+
+export type Dimension = Record<DimensionKey, number>
+
+export interface DisplayUnit {
+  symbol: string
+  factor: number
+}
+
+export interface QuantityValue {
+  kind: 'quantity'
+  /** The numeric value normalized to SI base units. */
+  value: number
+  dimension: Dimension
+  displayUnit?: DisplayUnit
+}
+
+export interface CurrencyValue {
+  kind: 'currency'
+  amount: number
+  currency: string
+}
+
+export interface DateValue {
+  kind: 'date'
+  timestamp: number
+}
+
+export interface FunctionValue {
+  kind: 'function'
+  name: string
+  parameters: string[]
+}
+
+export interface ListValue {
+  kind: 'list'
+  items: RuntimeValue[]
+}
+
+export interface ObjectValue {
+  kind: 'object'
+  entries: Record<string, RuntimeValue>
+}
+
+export type RuntimeValue =
+  | QuantityValue
+  | CurrencyValue
+  | DateValue
+  | FunctionValue
+  | ListValue
+  | ObjectValue
+
+export interface NumberExpression {
+  type: 'number'
+  value: number
+}
+
+export interface DateExpression {
+  type: 'date'
+  value: string
+}
+
+export interface IdentifierExpression {
+  type: 'identifier'
+  name: string
+}
+
+export interface PreviousExpression {
+  type: 'previous'
+  fallbackToZero?: boolean
+}
+
+export interface UnaryExpression {
+  type: 'unary'
+  operator: '+' | '-'
+  argument: Expression
+}
+
+export interface BinaryExpression {
+  type: 'binary'
+  operator: '+' | '-' | '*' | '/' | '%' | '^'
+  left: Expression
+  right: Expression
+}
+
+export interface FactorialExpression {
+  type: 'factorial'
+  argument: Expression
+}
+
+export interface CallExpression {
+  type: 'call'
+  name: string
+  arguments: Expression[]
+}
+
+export interface ConversionExpression {
+  type: 'conversion'
+  value: Expression
+  target: Expression
+}
+
+export interface ListExpression {
+  type: 'list'
+  items: Expression[]
+}
+
+export interface MemberExpression {
+  type: 'member'
+  object: Expression
+  property: string
+}
+
+export type Expression =
+  | NumberExpression
+  | DateExpression
+  | IdentifierExpression
+  | PreviousExpression
+  | UnaryExpression
+  | BinaryExpression
+  | FactorialExpression
+  | CallExpression
+  | ConversionExpression
+  | ListExpression
+  | MemberExpression
+
+export interface EmptyStatement {
+  kind: 'empty'
+}
+
+export interface ExpressionStatement {
+  kind: 'expression'
+  expression: Expression
+}
+
+export interface AssignmentStatement {
+  kind: 'assignment'
+  name: string
+  expression: Expression
+}
+
+export interface FunctionStatement {
+  kind: 'function'
+  name: string
+  parameters: string[]
+  expression: Expression
+}
+
+export interface ObjectStartStatement {
+  kind: 'object-start'
+  name: string
+}
+
+export interface ObjectEndStatement {
+  kind: 'object-end'
+}
+
+export type Statement =
+  | EmptyStatement
+  | ExpressionStatement
+  | AssignmentStatement
+  | FunctionStatement
+  | ObjectStartStatement
+  | ObjectEndStatement
+
+export interface ParsedLine {
+  statement: Statement
+  dependencies: Set<string>
+  usesPrevious: boolean
+}
+
+export interface LineResult {
+  id: number
+  source: string
+  value?: RuntimeValue
+  formatted: string
+  error?: string
+  definition?: string
+}
+
+export interface EvaluationStats {
+  parsedLines: number
+  recalculatedLines: number
+  cachedLines: number
+}
+
+export interface DocumentSnapshot {
+  lines: LineResult[]
+  stats: EvaluationStats
+}
+
+export interface DocumentDefinition {
+  name: string
+  kind: 'variable' | 'function' | 'object'
+  parameters?: string[]
+  properties?: string[]
+}
+
+export type HighlightTokenKind =
+  | 'comment'
+  | 'constant'
+  | 'currency'
+  | 'date'
+  | 'function'
+  | 'identifier'
+  | 'keyword'
+  | 'number'
+  | 'operator'
+  | 'text'
+  | 'unit'
+  | 'whitespace'
+
+export interface HighlightToken {
+  kind: HighlightTokenKind
+  value: string
+}
+
+export interface LanguageCompletion {
+  label: string
+  insertText: string
+  kind: 'constant' | 'currency' | 'function' | 'keyword' | 'unit'
+  detail: string
+}

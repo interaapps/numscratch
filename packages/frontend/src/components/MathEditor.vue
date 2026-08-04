@@ -1,0 +1,571 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, shallowRef } from 'vue'
+import {
+  getLanguageCompletions,
+  MathDocument,
+  tokenizeForHighlighting,
+  type HighlightToken,
+} from '@numscratch/math-engine'
+
+interface EditorSuggestion {
+  label: string
+  insertText: string
+  kind:
+    | 'command'
+    | 'constant'
+    | 'currency'
+    | 'function'
+    | 'keyword'
+    | 'object'
+    | 'property'
+    | 'unit'
+    | 'variable'
+  detail: string
+  command?: 'sumAbove'
+}
+
+interface CompletionContext {
+  start: number
+  end: number
+  lineIndex: number
+  lineStart: number
+  lineEnd: number
+}
+
+const initialSource = `# Variables and calculations
+a = 100
+b = 50
+
+a - b
+* 5
+
+# Units and conversions
+distance = 100km
+distanceInMiles = distance to miles
+speed = 120km/h
+speed to mph
+
+# Lists and objects
+expenses = [10, 20, 30]
+avg expenses
+accounts {
+  checking = 1000€
+  brokerage = 500€
+}
+sum accounts
+
+# Functions and constants
+f(x) = 10 * x
+f(5)
+sqrt(144)
+round(pi, 4)
+
+# Type / to open commands
+# /sumAbove inserts the sum of every variable above
+
+# Dates and currencies
+today + 30 days
+2026-08-03 - 2026-06-01
+1 month to days
+100€ to USD`
+
+const source = ref(initialSource)
+const mathDocument = new MathDocument(initialSource)
+const snapshot = shallowRef(mathDocument.getSnapshot())
+const workspace = ref<HTMLDivElement>()
+const editorPane = ref<HTMLDivElement>()
+const editor = ref<HTMLTextAreaElement>()
+const highlightLayer = ref<HTMLPreElement>()
+const results = ref<HTMLDivElement>()
+const suggestions = ref<EditorSuggestion[]>([])
+const selectedSuggestion = ref(0)
+const completionContext = ref<CompletionContext>()
+const autocompletePosition = ref({ left: '1rem', top: '3rem' })
+const hoveredLineTop = ref(0)
+const hoveredLineVisible = ref(false)
+let lastPointerClientY: number | undefined
+
+const highlightedTokens = computed(() => tokenizeForHighlighting(source.value))
+const definitionNames = computed(
+  () => new Set(snapshot.value.lines.flatMap((line) => (line.definition ? [line.definition] : []))),
+)
+
+function highlightClass(token: HighlightToken): string {
+  if (token.kind === 'identifier' && definitionNames.value.has(token.value)) {
+    return 'syntax-variable'
+  }
+  return `syntax-${token.kind}`
+}
+
+function updateDocument(): void {
+  snapshot.value = mathDocument.update(source.value)
+  void nextTick(() => {
+    syncScroll()
+    refreshAutocomplete()
+  })
+}
+
+function syncScroll(): void {
+  if (!editor.value) return
+  if (results.value) results.value.scrollTop = editor.value.scrollTop
+  if (highlightLayer.value) {
+    highlightLayer.value.scrollTop = editor.value.scrollTop
+    highlightLayer.value.scrollLeft = editor.value.scrollLeft
+  }
+  if (lastPointerClientY !== undefined) updateHoveredLine(lastPointerClientY)
+  updateAutocompletePosition()
+}
+
+function updateHoveredLine(clientY: number): void {
+  const workspaceElement = workspace.value
+  const textarea = editor.value
+  if (!workspaceElement || !textarea) return
+
+  const workspaceBounds = workspaceElement.getBoundingClientRect()
+  const styles = window.getComputedStyle(textarea)
+  const lineHeight = Number.parseFloat(styles.lineHeight)
+  const paddingTop = Number.parseFloat(styles.paddingTop)
+  const pointerY = clientY - workspaceBounds.top
+  const documentY = pointerY + textarea.scrollTop - paddingTop
+  const lineIndex = Math.max(0, Math.floor(documentY / lineHeight))
+
+  hoveredLineTop.value = paddingTop + lineIndex * lineHeight - textarea.scrollTop
+  hoveredLineVisible.value = true
+}
+
+function handleWorkspacePointer(event: MouseEvent): void {
+  lastPointerClientY = event.clientY
+  updateHoveredLine(event.clientY)
+}
+
+function hideHoveredLine(): void {
+  lastPointerClientY = undefined
+  hoveredLineVisible.value = false
+}
+
+function getLineContext(caret: number): CompletionContext {
+  const beforeCaret = source.value.slice(0, caret)
+  const lineStart = beforeCaret.lastIndexOf('\n') + 1
+  const nextBreak = source.value.indexOf('\n', caret)
+  return {
+    start: caret,
+    end: caret,
+    lineIndex: beforeCaret.split('\n').length - 1,
+    lineStart,
+    lineEnd: nextBreak === -1 ? source.value.length : nextBreak,
+  }
+}
+
+function documentSuggestions(lineIndex: number): EditorSuggestion[] {
+  return mathDocument.getDefinitionsBefore(lineIndex).map((definition) => ({
+    label: definition.name,
+    insertText:
+      definition.kind === 'function'
+        ? `${definition.name}()`
+        : definition.name,
+    kind: definition.kind,
+    detail:
+      definition.kind === 'function'
+        ? `Function (${definition.parameters?.join(', ') ?? ''})`
+        : definition.kind === 'object'
+          ? 'Object defined above'
+          : 'Variable defined above',
+  }))
+}
+
+function refreshAutocomplete(): void {
+  const textarea = editor.value
+  if (!textarea || textarea.selectionStart !== textarea.selectionEnd) {
+    closeAutocomplete()
+    return
+  }
+
+  const caret = textarea.selectionStart
+  const context = getLineContext(caret)
+  const linePrefix = source.value.slice(context.lineStart, caret)
+  const commandMatch = linePrefix.match(/^\s*\/([\p{L}\p{N}_-]*)$/u)
+
+  if (commandMatch) {
+    const query = (commandMatch[1] ?? '').toLowerCase()
+    const variables = mathDocument
+      .getDefinitionsBefore(context.lineIndex)
+      .filter((definition) => definition.kind === 'variable')
+    const command: EditorSuggestion = {
+      label: '/sumAbove',
+      insertText: '',
+      kind: 'command',
+      detail:
+        variables.length > 0
+          ? `Insert ${variables.length} variable${variables.length === 1 ? '' : 's'} as a sum`
+          : 'Insert 0 because no variables are defined above',
+      command: 'sumAbove',
+    }
+    suggestions.value = command.label.slice(1).toLowerCase().includes(query) ? [command] : []
+    completionContext.value = {
+      ...context,
+      start: context.lineStart + linePrefix.search(/\S|$/),
+      end: caret,
+    }
+    selectedSuggestion.value = 0
+    void nextTick(updateAutocompletePosition)
+    return
+  }
+
+  const memberMatch = linePrefix.match(/([\p{L}_][\p{L}\p{N}_]*)\.([\p{L}\p{N}_]*)$/u)
+  if (memberMatch) {
+    const objectName = memberMatch[1]!
+    const query = (memberMatch[2] ?? '').toLowerCase()
+    const object = mathDocument
+      .getDefinitionsBefore(context.lineIndex)
+      .find((definition) => definition.kind === 'object' && definition.name === objectName)
+    suggestions.value = (object?.properties ?? [])
+      .filter((property) => property.toLowerCase().includes(query))
+      .map((property) => ({
+        label: property,
+        insertText: property,
+        kind: 'property' as const,
+        detail: `Property of ${objectName}`,
+      }))
+      .slice(0, 8)
+    if (suggestions.value.length === 0) {
+      closeAutocomplete()
+      return
+    }
+    completionContext.value = {
+      ...context,
+      start: caret - (memberMatch[2]?.length ?? 0),
+      end: caret,
+    }
+    selectedSuggestion.value = 0
+    void nextTick(updateAutocompletePosition)
+    return
+  }
+
+  const wordMatch = linePrefix.match(/[\p{L}_][\p{L}\p{N}_]*$/u)
+  if (!wordMatch) {
+    closeAutocomplete()
+    return
+  }
+
+  const query = wordMatch[0].toLowerCase()
+  const allSuggestions: EditorSuggestion[] = [
+    ...documentSuggestions(context.lineIndex),
+    ...getLanguageCompletions(),
+  ]
+  const uniqueSuggestions = new Map<string, EditorSuggestion>()
+  for (const suggestion of allSuggestions) {
+    if (!uniqueSuggestions.has(suggestion.label)) uniqueSuggestions.set(suggestion.label, suggestion)
+  }
+
+  suggestions.value = [...uniqueSuggestions.values()]
+    .filter((suggestion) => suggestion.label.toLowerCase().includes(query))
+    .sort((left, right) => {
+      const leftStarts = left.label.toLowerCase().startsWith(query) ? 0 : 1
+      const rightStarts = right.label.toLowerCase().startsWith(query) ? 0 : 1
+      return leftStarts - rightStarts || left.label.localeCompare(right.label)
+    })
+    .slice(0, 8)
+
+  if (suggestions.value.length === 0) {
+    closeAutocomplete()
+    return
+  }
+
+  completionContext.value = {
+    ...context,
+    start: caret - wordMatch[0].length,
+    end: caret,
+  }
+  selectedSuggestion.value = 0
+  void nextTick(updateAutocompletePosition)
+}
+
+function updateAutocompletePosition(): void {
+  const textarea = editor.value
+  const pane = editorPane.value
+  const context = completionContext.value
+  if (!textarea || !pane || !context || suggestions.value.length === 0) return
+
+  const styles = window.getComputedStyle(textarea)
+  const fontSize = Number.parseFloat(styles.fontSize)
+  const lineHeight = Number.parseFloat(styles.lineHeight)
+  const paddingLeft = Number.parseFloat(styles.paddingLeft)
+  const paddingTop = Number.parseFloat(styles.paddingTop)
+  const textBeforeCaret = source.value.slice(context.lineStart, context.end)
+  const estimatedCharacterWidth = fontSize * 0.6
+  const menuWidth = Math.min(340, Math.max(220, pane.clientWidth - 16))
+  const menuHeight = Math.min(suggestions.value.length, 6) * 44 + 8
+
+  let left = paddingLeft + textBeforeCaret.length * estimatedCharacterWidth - textarea.scrollLeft
+  let top = paddingTop + (context.lineIndex + 1) * lineHeight - textarea.scrollTop + 4
+  left = Math.max(8, Math.min(left, pane.clientWidth - menuWidth - 8))
+  if (top + menuHeight > pane.clientHeight) {
+    top = paddingTop + context.lineIndex * lineHeight - textarea.scrollTop - menuHeight - 4
+  }
+
+  autocompletePosition.value = {
+    left: `${left}px`,
+    top: `${Math.max(8, top)}px`,
+  }
+}
+
+function closeAutocomplete(): void {
+  suggestions.value = []
+  completionContext.value = undefined
+  selectedSuggestion.value = 0
+}
+
+function isActiveCompletionLine(lineIndex: number): boolean {
+  return completionContext.value?.lineIndex === lineIndex && suggestions.value.length > 0
+}
+
+function replaceSourceRange(
+  start: number,
+  end: number,
+  replacement: string,
+  selectionStart: number,
+  selectionEnd = selectionStart,
+): void {
+  source.value = `${source.value.slice(0, start)}${replacement}${source.value.slice(end)}`
+  snapshot.value = mathDocument.update(source.value)
+  closeAutocomplete()
+  void nextTick(() => {
+    editor.value?.focus()
+    editor.value?.setSelectionRange(selectionStart, selectionEnd)
+    syncScroll()
+  })
+}
+
+function insertIndentation(): void {
+  const textarea = editor.value
+  if (!textarea) return
+
+  const start = textarea.selectionStart
+  const end = textarea.selectionEnd
+
+  if (start === end) {
+    replaceSourceRange(start, end, '  ', start + 2)
+    return
+  }
+
+  const firstLineStart = source.value.lastIndexOf('\n', start - 1) + 1
+  const selectedText = source.value.slice(firstLineStart, end)
+  const indentedText = selectedText.replace(/^/gm, '  ')
+  const addedCharacters = indentedText.length - selectedText.length
+
+  replaceSourceRange(
+    firstLineStart,
+    end,
+    indentedText,
+    start + 2,
+    end + addedCharacters,
+  )
+}
+
+function applySuggestion(suggestion: EditorSuggestion): void {
+  const context = completionContext.value
+  if (!context) return
+
+  if (suggestion.command === 'sumAbove') {
+    const variableNames = mathDocument
+      .getDefinitionsBefore(context.lineIndex)
+      .filter((definition) => definition.kind === 'variable')
+      .map((definition) => definition.name)
+    const indentation = source.value.slice(context.lineStart, context.lineEnd).match(/^\s*/)?.[0] ?? ''
+    const replacement = `${indentation}${variableNames.join(' + ') || '0'}`
+    replaceSourceRange(
+      context.lineStart,
+      context.lineEnd,
+      replacement,
+      context.lineStart + replacement.length,
+    )
+    return
+  }
+
+  const replacement = suggestion.insertText
+  const caretOffset = suggestion.kind === 'function' ? Math.max(1, replacement.indexOf(')')) : replacement.length
+  replaceSourceRange(
+    context.start,
+    context.end,
+    replacement,
+    context.start + caretOffset,
+  )
+}
+
+function handleKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Tab') {
+    event.preventDefault()
+    insertIndentation()
+    return
+  }
+
+  if (suggestions.value.length === 0) return
+
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    selectedSuggestion.value = (selectedSuggestion.value + 1) % suggestions.value.length
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    selectedSuggestion.value =
+      (selectedSuggestion.value - 1 + suggestions.value.length) % suggestions.value.length
+  } else if (event.key === 'Enter') {
+    event.preventDefault()
+    applySuggestion(suggestions.value[selectedSuggestion.value]!)
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    closeAutocomplete()
+  } else if (
+    ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)
+  ) {
+    closeAutocomplete()
+  }
+}
+
+function handleBlur(): void {
+  window.setTimeout(closeAutocomplete, 100)
+}
+</script>
+
+<template>
+  <section
+    class="h-full w-full min-w-0 text-[#252521] [--line-height:2rem]"
+    aria-label="Numscratch calculator"
+  >
+    <div
+      ref="workspace"
+      class="relative grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(20rem,2fr)_minmax(16rem,1fr)] max-[760px]:grid-cols-[minmax(13rem,3fr)_minmax(10rem,2fr)]"
+      @mouseleave="hideHoveredLine"
+      @mousemove="handleWorkspacePointer"
+    >
+      <div
+        class="pointer-events-none absolute inset-x-0 top-0 z-[3] h-[var(--line-height)] bg-[rgb(170_132_72_/_8%)] opacity-0 transition-[transform,opacity] duration-150 ease-out"
+        :class="{ 'opacity-100': hoveredLineVisible }"
+        :style="{ transform: `translateY(${hoveredLineTop}px)` }"
+        aria-hidden="true"
+      />
+      <div ref="editorPane" class="relative min-h-0 min-w-0 overflow-hidden border-r border-[#deded8]">
+        <pre
+          ref="highlightLayer"
+          class="font-mono pointer-events-none absolute inset-0 z-[1] m-0 block h-full w-full overflow-hidden border-0 bg-transparent px-4 py-3 text-[0.9rem] leading-[var(--line-height)] font-normal whitespace-pre text-[#2d2d29] [tab-size:2]"
+          aria-hidden="true"
+        ><code><span
+          v-for="(token, index) in highlightedTokens"
+          :key="index"
+          :class="highlightClass(token)"
+        >{{ token.value }}</span><span v-if="source.endsWith('\n')">&#8203;</span></code></pre>
+        <textarea
+          ref="editor"
+          v-model="source"
+          aria-autocomplete="list"
+          aria-controls="math-autocomplete"
+          :aria-expanded="suggestions.length > 0"
+          aria-label="Math expressions"
+          autocomplete="off"
+          autocapitalize="off"
+          placeholder="Type a calculation…"
+          spellcheck="false"
+          wrap="off"
+          class="font-mono absolute inset-0 z-[2] m-0 block h-full w-full resize-none border-0 bg-transparent px-4 py-3 text-[0.9rem] leading-[var(--line-height)] font-normal whitespace-pre text-transparent caret-[#db5d36] outline-0 [tab-size:2] [-webkit-text-fill-color:transparent] selection:bg-[rgb(72_112_155_/_22%)] placeholder:text-[#aaa99f] [&::placeholder]:[-webkit-text-fill-color:#aaa99f]"
+          @blur="handleBlur"
+          @click="closeAutocomplete"
+          @input="updateDocument"
+          @keydown="handleKeydown"
+          @scroll="syncScroll"
+        />
+
+        <div
+          v-if="suggestions.length > 0"
+          id="math-autocomplete"
+          class="font-mono absolute z-[5] max-h-[17.5rem] w-[min(21.25rem,calc(100%-1rem))] overflow-y-auto rounded-lg border border-[#d6d5cb] bg-[rgb(255_255_252_/_98%)] p-1 shadow-[0_12px_32px_rgb(39_39_33_/_14%)]"
+          :style="autocompletePosition"
+          role="listbox"
+        >
+          <button
+            v-for="(suggestion, index) in suggestions"
+            :key="`${suggestion.kind}-${suggestion.label}`"
+            class="grid w-full grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-2 rounded-[0.3rem] border-0 bg-transparent px-2 py-[0.4rem] text-left text-[#3b3b35] aria-selected:bg-[#eeeee7]"
+            type="button"
+            role="option"
+            :aria-selected="index === selectedSuggestion"
+            @mouseenter="selectedSuggestion = index"
+            @mousedown.prevent="applySuggestion(suggestion)"
+          >
+            <span class="grid size-[1.4rem] place-items-center rounded-sm bg-[#f0e8dc] text-[0.65rem] font-bold text-[#806148] uppercase">{{ suggestion.kind === 'command' ? '/' : suggestion.kind.slice(0, 1) }}</span>
+            <span class="flex min-w-0 flex-col gap-[0.1rem]">
+              <strong class="overflow-hidden text-[0.76rem] font-semibold text-ellipsis whitespace-nowrap">{{ suggestion.label }}</strong>
+              <small class="overflow-hidden text-[0.62rem] text-ellipsis whitespace-nowrap text-[#8d8c82]">{{ suggestion.detail }}</small>
+            </span>
+            <span class="text-[0.58rem] text-[#aaa99f] uppercase max-[760px]:hidden">{{ suggestion.kind }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div
+        ref="results"
+        class="font-mono min-h-0 min-w-0 overflow-x-auto overflow-y-hidden bg-white px-4 py-3 text-[0.9rem] leading-[var(--line-height)] text-[#56564f]"
+        aria-live="polite"
+      >
+        <div
+          v-for="(line, lineIndex) in snapshot.lines"
+          :key="line.id"
+          class="flex h-[var(--line-height)] min-w-max items-baseline gap-[0.65rem] whitespace-nowrap"
+          :title="isActiveCompletionLine(lineIndex) ? undefined : line.error"
+        >
+          <span
+            v-if="line.error && !isActiveCompletionLine(lineIndex)"
+            class="w-3 text-[#b14b3b] select-none"
+          >!</span>
+          <span v-else-if="line.formatted" class="w-3 text-[#b0afa6] select-none">=</span>
+          <span
+            class="font-medium"
+            :class="line.error && !isActiveCompletionLine(lineIndex)
+              ? 'max-w-[28rem] overflow-hidden text-ellipsis text-[#b14b3b]'
+              : 'text-[#2e6559]'"
+          >{{ isActiveCompletionLine(lineIndex) ? '' : line.error || line.formatted }}</span>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+@reference "../assets/main.css";
+
+.syntax-comment {
+  @apply text-[#98978d] italic;
+}
+
+.syntax-number,
+.syntax-date {
+  @apply text-[#a65d3f];
+}
+
+.syntax-operator {
+  @apply font-semibold text-[#77746b];
+}
+
+.syntax-keyword {
+  @apply font-semibold text-[#9a4f72];
+}
+
+.syntax-function {
+  @apply text-[#456d91];
+}
+
+.syntax-variable,
+.syntax-identifier {
+  @apply text-[#365f55];
+}
+
+.syntax-unit {
+  @apply text-[#9a7138];
+}
+
+.syntax-currency {
+  @apply font-semibold text-[#8a6634];
+}
+
+.syntax-constant {
+  @apply text-[#74598f];
+}
+</style>

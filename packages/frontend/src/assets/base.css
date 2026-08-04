@@ -1,0 +1,16 @@
+@import "@fontsource/nanum-myeongjo/latin-400.css";
+@import "@fontsource/jetbrains-mono/latin-400.css";
+@import "tailwindcss";
+
+
+:root {
+  font-family: 'Nanum Myeongjo';
+}
+
+.font-mono {
+  font-family: 'Jetbrains Mono';
+}
+
+#app, body, html {
+  @apply h-full;
+}
