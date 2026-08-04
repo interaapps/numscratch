@@ -4,11 +4,14 @@ import { storeToRefs } from 'pinia'
 import { useRouteParams } from '@vueuse/router'
 import MathEditor from '@/components/MathEditor.vue'
 import { useWorkspaceStore } from '@/stores/workspace'
+import {useTitle} from "@vueuse/core";
 
 const workspace = useWorkspaceStore()
 const { activeDocument, activeDocumentId, currencyRates, initialized, syncStatus, user, visibleDocuments } =
   storeToRefs(workspace)
 const documentIdParam = useRouteParams('documentId')
+
+useTitle(() => `${activeDocument.value?.title || '-'} | numscratch`)
 
 const requestedDocumentId = computed(() =>
   typeof documentIdParam.value === 'string' ? documentIdParam.value : null,
