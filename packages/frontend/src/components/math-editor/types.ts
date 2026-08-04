@@ -15,6 +15,13 @@ export interface EditorSuggestion {
   command?: 'sumAbove'
 }
 
+export interface MathInputRequest {
+  text: string
+  cursorOffset?: number
+  action?: 'backspace'
+  block?: boolean
+}
+
 export type CurrencyHistoryRange = '1Y' | '5Y' | 'MAX'
 
 export type GraphState =

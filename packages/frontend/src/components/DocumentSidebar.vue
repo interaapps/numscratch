@@ -4,6 +4,7 @@ import type { AccountUser } from '@/stores/workspace'
 import type { SyncStatus } from '@/services/document-sync'
 
 defineProps<{
+  collapsed: boolean
   documents: NumscratchDocumentData[]
   activeDocumentId: string
   initialized: boolean
@@ -20,29 +21,78 @@ const emit = defineEmits<{
   login: []
   logout: []
   open: [id: string]
+  search: []
+  toggle: []
 }>()
 </script>
 
 <template>
-  <nav class="flex w-70 shrink-0 flex-col border-r border-neutral-300 bg-[#f7f7f2]" aria-label="Documents">
-    <header class="flex items-center justify-between px-4 py-4">
-      <span class="text-xl tracking-tight">numscratch</span>
+  <nav
+    class="flex shrink-0 flex-col overflow-hidden border-r border-neutral-300 bg-[#f7f7f2] transition-[width] duration-200 ease-out"
+    :class="collapsed ? 'w-16' : 'w-70'"
+    aria-label="Documents"
+  >
+    <header class="flex h-16 shrink-0 items-center gap-1 px-3" :class="collapsed ? 'justify-center' : undefined">
+      <span v-if="!collapsed" class="min-w-0 flex-1 truncate text-xl tracking-tight">numscratch</span>
       <button
+        v-if="!collapsed"
         type="button"
         class="grid size-8 place-items-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#537d72] disabled:opacity-40"
         aria-label="New document"
-        title="New document"
+        title="New document (Ctrl+N)"
         :disabled="!initialized"
         @click="emit('create')"
       >
         <i class="ti ti-plus text-lg" aria-hidden="true" />
       </button>
+      <button
+        type="button"
+        class="grid size-8 shrink-0 place-items-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#537d72]"
+        :aria-label="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+        :title="`${collapsed ? 'Expand' : 'Collapse'} sidebar (Ctrl+B)`"
+        @click="emit('toggle')"
+      >
+        <i
+          class="ti text-lg"
+          :class="collapsed ? 'ti-layout-sidebar-left-expand' : 'ti-layout-sidebar-left-collapse'"
+          aria-hidden="true"
+        />
+      </button>
     </header>
 
+    <button
+      type="button"
+      class="mb-1 flex shrink-0 items-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#537d72]"
+      :class="collapsed ? 'mx-auto size-9 justify-center' : 'mx-2 gap-2.5 px-2.5 py-2 text-sm'"
+      aria-label="Search documents and commands"
+      title="Search documents and commands (Ctrl+K)"
+      @click="emit('search')"
+    >
+      <i class="ti ti-search text-base" aria-hidden="true" />
+      <span v-if="!collapsed" class="flex-1 text-left">Search</span>
+      <kbd v-if="!collapsed" class="rounded border border-neutral-300 bg-white/60 px-1.5 py-0.5 text-[0.6rem] text-neutral-500">Ctrl K</kbd>
+    </button>
+
+    <button
+      v-if="collapsed"
+      type="button"
+      class="mx-auto mb-2 grid size-9 shrink-0 place-items-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#537d72] disabled:opacity-40"
+      aria-label="New document"
+      title="New document (Ctrl+N)"
+      :disabled="!initialized"
+      @click="emit('create')"
+    >
+      <i class="ti ti-plus text-lg" aria-hidden="true" />
+    </button>
+
     <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-      <p v-if="!initialized" class="px-2 py-3 text-xs text-neutral-500" role="status">
+      <p v-if="!initialized && !collapsed" class="px-2 py-3 text-xs text-neutral-500" role="status">
         Opening local documents…
       </p>
+      <span v-else-if="!initialized" class="grid place-items-center py-3 text-neutral-400" role="status">
+        <span class="sr-only">Opening local documents…</span>
+        <i class="ti ti-loader-2 animate-spin" aria-hidden="true" />
+      </span>
       <ul v-else class="space-y-0.5">
         <li
           v-for="document in documents"
@@ -52,8 +102,11 @@ const emit = defineEmits<{
         >
           <button
             type="button"
-            class="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#537d72]"
+            class="flex min-w-0 flex-1 items-center rounded-md py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#537d72]"
+            :class="collapsed ? 'justify-center px-2' : 'gap-2.5 px-2.5'"
             :aria-current="document.id === activeDocumentId ? 'page' : undefined"
+            :aria-label="collapsed ? document.title : undefined"
+            :title="collapsed ? document.title : undefined"
             @click="emit('open', document.id)"
           >
             <i
@@ -61,9 +114,10 @@ const emit = defineEmits<{
               :class="document.ownerId === 'local' ? 'ti-device-laptop' : 'ti-cloud'"
               aria-hidden="true"
             />
-            <span class="truncate text-sm text-neutral-700">{{ document.title }}</span>
+            <span v-if="!collapsed" class="truncate text-sm text-neutral-700">{{ document.title }}</span>
           </button>
           <button
+            v-if="!collapsed"
             type="button"
             class="mr-1 grid size-7 shrink-0 place-items-center rounded text-neutral-400 opacity-0 transition hover:bg-black/5 hover:text-red-700 focus:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#537d72] group-hover:opacity-100"
             :aria-label="`Delete ${document.title}`"
@@ -77,30 +131,44 @@ const emit = defineEmits<{
     </div>
 
     <p
-      v-if="errorMessage"
+      v-if="errorMessage && !collapsed"
       class="mx-3 mb-2 rounded-md bg-red-50 px-3 py-2 text-xs leading-relaxed text-red-800"
       role="alert"
     >
       {{ errorMessage }}
     </p>
+    <span
+      v-else-if="errorMessage"
+      class="mx-auto mb-2 grid size-8 place-items-center rounded-md bg-red-50 text-red-700"
+      role="alert"
+      :title="errorMessage"
+    >
+      <span class="sr-only">{{ errorMessage }}</span>
+      <i class="ti ti-alert-circle" aria-hidden="true" />
+    </span>
 
-    <div class="border-t border-neutral-300 p-3">
+    <div class="border-t border-neutral-300 p-3" :class="collapsed ? 'flex flex-col items-center gap-1' : undefined">
       <button
         v-if="!user"
         type="button"
-        class="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm text-neutral-700 transition-colors hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#537d72]"
+        class="flex items-center rounded-md py-2 text-left text-sm text-neutral-700 transition-colors hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#537d72]"
+        :class="collapsed ? 'size-9 justify-center px-0' : 'w-full gap-2.5 px-2.5'"
+        :aria-label="collapsed ? 'Sign in to sync' : undefined"
+        :title="collapsed ? 'Sign in to sync' : undefined"
         @click="emit('login')"
       >
         <i class="ti ti-login text-base text-neutral-500" aria-hidden="true" />
-        <span>Sign in to sync</span>
+        <span v-if="!collapsed">Sign in to sync</span>
       </button>
 
-      <div v-else class="flex items-center gap-2 rounded-md px-2 py-1.5">
+      <div v-else class="flex items-center rounded-md" :class="collapsed ? 'flex-col-reverse gap-2 pb-1' : 'gap-2 px-2 py-1.5'">
         <span
           class="grid size-8 shrink-0 place-items-center rounded-full bg-[#e7e2d7] text-sm font-semibold text-[#6e6048]"
-          aria-hidden="true"
+          :aria-label="collapsed ? user.displayName : undefined"
+          :aria-hidden="collapsed ? undefined : true"
+          :title="collapsed ? user.displayName : undefined"
         >{{ user.displayName.slice(0, 1).toUpperCase() }}</span>
-        <span class="min-w-0 flex-1">
+        <span v-if="!collapsed" class="min-w-0 flex-1">
           <strong class="block truncate text-xs font-semibold text-neutral-700">{{ user.displayName }}</strong>
           <small class="block truncate text-[0.65rem] text-neutral-500">@{{ user.name }}</small>
         </span>
@@ -109,6 +177,7 @@ const emit = defineEmits<{
           <i class="ti text-base" :class="[syncIcon, { 'animate-pulse': syncStatus === 'syncing' }]" aria-hidden="true" />
         </span>
         <button
+          v-if="!collapsed"
           type="button"
           class="grid size-7 place-items-center rounded text-neutral-400 transition hover:bg-black/5 hover:text-neutral-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#537d72]"
           aria-label="Sign out"

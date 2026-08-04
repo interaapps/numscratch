@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import {
   getCompatibleConversionCompletions,
   getLanguageCompletions,
@@ -9,8 +9,9 @@ import {
 } from '@numscratch/math-engine'
 import GraphControls from '@/components/math-editor/GraphControls.vue'
 import MathAutocomplete from '@/components/math-editor/MathAutocomplete.vue'
+import MathInputPanel from '@/components/math-editor/MathInputPanel.vue'
 import MathResults from '@/components/math-editor/MathResults.vue'
-import type { EditorSuggestion } from '@/components/math-editor/types'
+import type { EditorSuggestion, MathInputRequest } from '@/components/math-editor/types'
 import {
   currencyHistoryRanges,
   useMathGraphs,
@@ -38,6 +39,7 @@ const snapshot = shallowRef(mathDocument.getSnapshot())
 const workspace = ref<HTMLDivElement>()
 const editorPane = ref<HTMLDivElement>()
 const editor = ref<HTMLTextAreaElement>()
+const inputPanelButton = ref<HTMLButtonElement>()
 const highlightLayer = ref<HTMLPreElement>()
 const results = ref<HTMLDivElement>()
 const suggestions = ref<EditorSuggestion[]>([])
@@ -46,6 +48,7 @@ const completionContext = ref<CompletionContext>()
 const autocompletePosition = ref({ left: '1rem', top: '3rem' })
 const hoveredLineTop = ref(0)
 const hoveredLineVisible = ref(false)
+const inputPanelOpen = ref(false)
 let lastPointerClientY: number | undefined
 
 const {
@@ -339,13 +342,19 @@ function replaceSourceRange(
   selectionStart: number,
   selectionEnd = selectionStart,
 ): void {
+  const previousScrollTop = editor.value?.scrollTop ?? 0
+  const previousScrollLeft = editor.value?.scrollLeft ?? 0
   source.value = `${source.value.slice(0, start)}${replacement}${source.value.slice(end)}`
   snapshot.value = mathDocument.update(source.value)
   emit('update:modelValue', source.value)
   closeAutocomplete()
   void nextTick(() => {
-    editor.value?.focus()
-    editor.value?.setSelectionRange(selectionStart, selectionEnd)
+    const textarea = editor.value
+    if (!textarea) return
+    textarea.setSelectionRange(selectionStart, selectionEnd)
+    textarea.focus({ preventScroll: true })
+    textarea.scrollTop = previousScrollTop
+    textarea.scrollLeft = previousScrollLeft
     syncScroll()
   })
 }
@@ -406,6 +415,57 @@ function applySuggestion(suggestion: EditorSuggestion): void {
   )
 }
 
+function applyPanelInput(request: MathInputRequest): void {
+  const textarea = editor.value
+  if (!textarea) return
+
+  let start = textarea.selectionStart
+  const end = textarea.selectionEnd
+  if (request.action === 'backspace') {
+    if (start === end && start > 0) {
+      const previousCharacter = source.value.charCodeAt(start - 1)
+      const deletesSurrogatePair =
+        previousCharacter >= 0xdc00 &&
+        previousCharacter <= 0xdfff &&
+        start > 1 &&
+        source.value.charCodeAt(start - 2) >= 0xd800 &&
+        source.value.charCodeAt(start - 2) <= 0xdbff
+      start -= deletesSurrogatePair ? 2 : 1
+    }
+    replaceSourceRange(start, end, '', start)
+    return
+  }
+
+  if (request.block) {
+    const prefix = start > 0 && source.value[start - 1] !== '\n' ? '\n' : ''
+    const suffix = end < source.value.length && source.value[end] !== '\n' ? '\n' : ''
+    const replacement = `${prefix}${request.text}${suffix}`
+    replaceSourceRange(start, end, replacement, start + prefix.length + request.text.length)
+    return
+  }
+
+  const cursorOffset = request.cursorOffset ?? request.text.length
+  replaceSourceRange(start, end, request.text, start + cursorOffset)
+}
+
+function toggleInputPanel(): void {
+  inputPanelOpen.value = !inputPanelOpen.value
+  closeAutocomplete()
+}
+
+function closeInputPanel(restoreFocus = false): void {
+  inputPanelOpen.value = false
+  if (restoreFocus) void nextTick(() => inputPanelButton.value?.focus())
+}
+
+function handleMathInputShortcut(): void {
+  toggleInputPanel()
+  if (!inputPanelOpen.value) editor.value?.focus()
+}
+
+onMounted(() => window.addEventListener('numscratch:toggle-math-input', handleMathInputShortcut))
+onBeforeUnmount(() => window.removeEventListener('numscratch:toggle-math-input', handleMathInputShortcut))
+
 function handleKeydown(event: KeyboardEvent): void {
   if (event.key === 'Tab') {
     event.preventDefault()
@@ -413,7 +473,13 @@ function handleKeydown(event: KeyboardEvent): void {
     return
   }
 
-  if (suggestions.value.length === 0) return
+  if (suggestions.value.length === 0) {
+    if (event.key === 'Escape' && inputPanelOpen.value) {
+      event.preventDefault()
+      closeInputPanel()
+    }
+    return
+  }
 
   if (event.key === 'ArrowDown') {
     event.preventDefault()
@@ -471,12 +537,12 @@ watch(
 
 <template>
   <section
-    class="h-full w-full min-w-0 text-[#252521] [--line-height:2rem]"
+    class="relative flex h-full w-full min-w-0 flex-col overflow-hidden text-[#252521] [--line-height:2rem]"
     aria-label="Numscratch calculator"
   >
     <div
       ref="workspace"
-      class="relative grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(20rem,2fr)_minmax(16rem,1fr)] max-[760px]:grid-cols-[minmax(13rem,3fr)_minmax(10rem,2fr)]"
+      class="relative grid min-h-0 w-full min-w-0 flex-1 grid-cols-[minmax(20rem,2fr)_minmax(16rem,1fr)] max-[760px]:grid-cols-[minmax(13rem,3fr)_minmax(10rem,2fr)]"
       @mouseleave="hideHoveredLine"
       @mousemove="handleWorkspacePointer"
     >
@@ -540,6 +606,33 @@ watch(
         />
       </div>
     </div>
+
+    <button
+      v-show="!inputPanelOpen"
+      ref="inputPanelButton"
+      type="button"
+      class="absolute bottom-4 left-4 z-30 grid size-11 place-items-center rounded-full border border-[#d3d2ca] bg-[#fffffc] text-[#365f55] shadow-[0_8px_24px_rgb(35_35_31_/_18%)] transition-[opacity,background-color,color,transform] duration-200 hover:-translate-y-0.5 hover:bg-[#edf3ef] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#537d72]"
+      :aria-expanded="inputPanelOpen"
+      aria-controls="math-input-panel"
+      aria-label="Open math input"
+      title="Open math input"
+      @click="toggleInputPanel"
+    >
+      <i class="ti ti-book-2 text-xl" aria-hidden="true" />
+    </button>
+
+    <Transition
+      enter-active-class="transition-transform duration-200 ease-out"
+      enter-from-class="translate-y-full"
+      leave-active-class="transition-transform duration-150 ease-in"
+      leave-to-class="translate-y-full"
+    >
+      <MathInputPanel
+        v-if="inputPanelOpen"
+        @close="closeInputPanel(true)"
+        @input="applyPanelInput"
+      />
+    </Transition>
 
     <GraphDialog
       v-if="graphState"
