@@ -209,7 +209,27 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   async function createDocument(): Promise<string> {
-    const document = await insertDocument('', 'Untitled', user.value?.id ?? LOCAL_OWNER)
+    const document = await insertDocument(`# Untitled
+
+a = 1
+b = 2
+a + b
+
+100€ to USD
+10km to miles
+
+download = 20 GB
+speed = 100 Mbps
+download / speed
+
+round(10 kg to pounds)
+
+today - 30days
+
+f(x) = x^2 # click on the result to see a chart
+
+# See more examples in the book
+`, 'Untitled', user.value?.id ?? LOCAL_OWNER)
     selectDocument(document.id)
     return document.id
   }
