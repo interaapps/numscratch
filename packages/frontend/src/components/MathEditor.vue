@@ -491,7 +491,7 @@ watch(
           ref="highlightLayer"
           class="font-mono pointer-events-none absolute inset-0 z-[1] m-0 block h-full w-full overflow-hidden border-0 bg-transparent px-4 py-3 text-[0.9rem] leading-[var(--line-height)] font-normal whitespace-pre text-[#2d2d29] [tab-size:2]"
           aria-hidden="true"
-        ><code><span
+        ><code class="text-mono"><span
           v-for="(token, index) in highlightedTokens"
           :key="index"
           :class="highlightClass(token)"
