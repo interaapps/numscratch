@@ -1,5 +1,6 @@
 import {
   addDimensions,
+  createDimension,
   DEFAULT_CURRENCY_RATES_PER_USD,
   DIMENSIONLESS,
   dimensionsEqual,
@@ -73,11 +74,20 @@ export const BUILTIN_FUNCTION_NAMES: readonly string[] = Object.freeze([
   'ln',
   'log',
   'exp',
+  'area',
+  'squareArea',
+  'triangleArea',
+  'circleArea',
+  'perimeter',
+  'circumference',
+  'volume',
+  'sphereVolume',
+  'cylinderVolume',
 ])
 
 export const CONSTANT_NAMES: readonly string[] = Object.freeze(Object.keys(CONSTANTS))
 
-const BUILTIN_NAMES = new Set(BUILTIN_FUNCTION_NAMES)
+const BUILTIN_NAMES = new Set(BUILTIN_FUNCTION_NAMES.map((name) => name.toLowerCase()))
 
 function quantity(
   value: number,
@@ -89,6 +99,16 @@ function quantity(
   }
   if (Number.isNaN(value)) throw new EvaluationError('The result is not a number')
   return { kind: 'quantity', value, dimension, displayUnit }
+}
+
+function applyUnit(value: number, unit: QuantityValue): QuantityValue {
+  const display = unit.displayUnit
+  if (!display) throw new EvaluationError('Expected a unit')
+  return quantity(
+    value * display.factor + (display.offset ?? 0),
+    { ...unit.dimension },
+    { ...display },
+  )
 }
 
 function scalar(value: number): QuantityValue {
@@ -141,6 +161,18 @@ function displayForProduct(
   }
 }
 
+function currencyAsQuantity(
+  value: CurrencyValue,
+  rates: Readonly<Record<string, number>>,
+): QuantityValue {
+  const rate = rates[value.currency]
+  if (!rate) throw new EvaluationError(`No exchange rate is available for ${value.currency}`)
+  return quantity(value.amount / rate, createDimension({ currency: 1 }), {
+    symbol: value.currency,
+    factor: 1 / rate,
+  })
+}
+
 function convertCurrency(
   value: CurrencyValue,
   target: string,
@@ -172,7 +204,7 @@ function parseDate(source: string): DateValue {
 }
 
 function addDuration(dateValue: DateValue, duration: QuantityValue, direction: 1 | -1): DateValue {
-  if (!dimensionsEqual(duration.dimension, { length: 0, mass: 0, time: 1 })) {
+  if (!dimensionsEqual(duration.dimension, createDimension({ time: 1 }))) {
     throw new EvaluationError('Only a duration can be added to a date')
   }
 
@@ -284,6 +316,12 @@ function add(
     const converted = convertCurrency(right, left.currency, rates)
     return { ...left, amount: left.amount + converted.amount }
   }
+  if (left.kind === 'currency' && right.kind === 'quantity') {
+    return { ...left, amount: left.amount + expectScalar(right) }
+  }
+  if (right.kind === 'currency' && left.kind === 'quantity') {
+    return { ...right, amount: expectScalar(left) + right.amount }
+  }
 
   if (left.kind === 'quantity' && right.kind === 'quantity') {
     ensureCompatible(left, right)
@@ -304,7 +342,7 @@ function subtract(
   if (left.kind === 'date' && right.kind === 'quantity') return addDuration(left, right, -1)
   if (left.kind === 'date' && right.kind === 'date') {
     const day = getUnit('day')!
-    return quantity((left.timestamp - right.timestamp) / 1_000, { length: 0, mass: 0, time: 1 }, {
+    return quantity((left.timestamp - right.timestamp) / 1_000, createDimension({ time: 1 }), {
       symbol: day.symbol,
       factor: day.factor,
     })
@@ -313,6 +351,12 @@ function subtract(
     const converted = convertCurrency(right, left.currency, rates)
     return { ...left, amount: left.amount - converted.amount }
   }
+  if (left.kind === 'currency' && right.kind === 'quantity') {
+    return { ...left, amount: left.amount - expectScalar(right) }
+  }
+  if (right.kind === 'currency' && left.kind === 'quantity') {
+    return { ...right, amount: expectScalar(left) - right.amount }
+  }
   if (left.kind === 'quantity' && right.kind === 'quantity') {
     ensureCompatible(left, right)
     return quantity(left.value - right.value, { ...left.dimension }, left.displayUnit ?? right.displayUnit)
@@ -320,16 +364,26 @@ function subtract(
   throw new EvaluationError('These values cannot be subtracted')
 }
 
-function multiply(left: RuntimeValue, right: RuntimeValue): RuntimeValue {
-  const mapped = mapCollectionBinary(left, right, multiply)
+function multiply(
+  left: RuntimeValue,
+  right: RuntimeValue,
+  rates: Readonly<Record<string, number>>,
+): RuntimeValue {
+  const mapped = mapCollectionBinary(left, right, (leftItem, rightItem) =>
+    multiply(leftItem, rightItem, rates),
+  )
   if (mapped) return mapped
   if (left.kind === 'currency' && right.kind === 'quantity') {
-    return { ...left, amount: left.amount * expectScalar(right) }
+    if (isDimensionless(right.dimension)) return { ...left, amount: left.amount * right.value }
+    return multiply(currencyAsQuantity(left, rates), right, rates)
   }
   if (right.kind === 'currency' && left.kind === 'quantity') {
-    return { ...right, amount: right.amount * expectScalar(left) }
+    if (isDimensionless(left.dimension)) return { ...right, amount: right.amount * left.value }
+    return multiply(left, currencyAsQuantity(right, rates), rates)
   }
   if (left.kind === 'quantity' && right.kind === 'quantity') {
+    if (right.isUnitLiteral && isDimensionless(left.dimension)) return applyUnit(left.value, right)
+    if (left.isUnitLiteral && isDimensionless(right.dimension)) return applyUnit(right.value, left)
     const dimension = addDimensions(left.dimension, right.dimension)
     return quantity(
       left.value * right.value,
@@ -353,7 +407,8 @@ function divide(
   if (divisor === 0) throw new EvaluationError('Division by zero')
 
   if (left.kind === 'currency' && right.kind === 'quantity') {
-    return { ...left, amount: left.amount / expectScalar(right) }
+    if (isDimensionless(right.dimension)) return { ...left, amount: left.amount / right.value }
+    return divide(currencyAsQuantity(left, rates), right, rates)
   }
   if (left.kind === 'currency' && right.kind === 'currency') {
     const converted = convertCurrency(right, left.currency, rates)
@@ -366,6 +421,9 @@ function divide(
       dimension,
       displayForProduct(left, right, '/', dimension),
     )
+  }
+  if (left.kind === 'quantity' && right.kind === 'currency') {
+    return divide(left, currencyAsQuantity(right, rates), rates)
   }
   throw new EvaluationError('These values cannot be divided')
 }
@@ -413,7 +471,12 @@ function factorial(value: RuntimeValue): RuntimeValue {
 
 function roundQuantity(value: QuantityValue, operation: (value: number) => number): QuantityValue {
   const factor = value.displayUnit?.factor ?? 1
-  return quantity(operation(value.value / factor) * factor, { ...value.dimension }, value.displayUnit)
+  const offset = value.displayUnit?.offset ?? 0
+  return quantity(
+    operation((value.value - offset) / factor) * factor + offset,
+    { ...value.dimension },
+    value.displayUnit,
+  )
 }
 
 function assertArgumentCount(name: string, args: RuntimeValue[], minimum: number, maximum = minimum): void {
@@ -493,6 +556,58 @@ function callBuiltin(
     return normalized === 'sum' ? total : divide(total, scalar(values.length), rates)
   }
 
+  if (
+    [
+      'area',
+      'squarearea',
+      'trianglearea',
+      'circlearea',
+      'perimeter',
+      'circumference',
+      'volume',
+      'spherevolume',
+      'cylindervolume',
+    ].includes(normalized)
+  ) {
+    const times = (left: RuntimeValue, right: RuntimeValue) => multiply(left, right, rates)
+    const dividedBy = (value: RuntimeValue, divisor: number) => divide(value, scalar(divisor), rates)
+
+    if (normalized === 'area') {
+      assertArgumentCount(name, args, 2)
+      return times(args[0]!, args[1]!)
+    }
+    if (normalized === 'squarearea') {
+      assertArgumentCount(name, args, 1)
+      return power(args[0]!, scalar(2))
+    }
+    if (normalized === 'trianglearea') {
+      assertArgumentCount(name, args, 2)
+      return dividedBy(times(args[0]!, args[1]!), 2)
+    }
+    if (normalized === 'circlearea') {
+      assertArgumentCount(name, args, 1)
+      return times(power(args[0]!, scalar(2)), scalar(Math.PI))
+    }
+    if (normalized === 'perimeter') {
+      assertArgumentCount(name, args, 2)
+      return times(add(args[0]!, args[1]!, rates), scalar(2))
+    }
+    if (normalized === 'circumference') {
+      assertArgumentCount(name, args, 1)
+      return times(args[0]!, scalar(Math.PI * 2))
+    }
+    if (normalized === 'volume') {
+      assertArgumentCount(name, args, 3)
+      return times(times(args[0]!, args[1]!), args[2]!)
+    }
+    if (normalized === 'spherevolume') {
+      assertArgumentCount(name, args, 1)
+      return times(power(args[0]!, scalar(3)), scalar((4 * Math.PI) / 3))
+    }
+    assertArgumentCount(name, args, 2)
+    return times(times(power(args[0]!, scalar(2)), scalar(Math.PI)), args[1]!)
+  }
+
   if (normalized === 'round') {
     assertArgumentCount(name, args, 1, 2)
     const mapped = mapCollectionUnary(args[0]!, (item) =>
@@ -549,7 +664,15 @@ function callBuiltin(
     assertArgumentCount(name, args, 1)
     const mapped = mapCollectionUnary(args[0]!, (item) => callBuiltin(name, [item], rates)!)
     if (mapped) return mapped
-    return scalar(unaryMath[normalized]!(expectScalar(args[0]!)))
+    const input = expectQuantity(args[0]!)
+    const isForwardTrig = ['sin', 'cos', 'tan'].includes(normalized)
+    const numeric = isForwardTrig && dimensionsEqual(input.dimension, createDimension({ angle: 1 }))
+      ? input.value
+      : expectScalar(input)
+    const result = unaryMath[normalized]!(numeric)
+    return ['asin', 'acos', 'atan'].includes(normalized)
+      ? quantity(result, createDimension({ angle: 1 }), { symbol: 'rad', factor: 1 })
+      : scalar(result)
   }
 
   if (normalized === 'log') {
@@ -677,7 +800,7 @@ export function evaluateExpression(
         case '-':
           return subtract(left, right, rates)
         case '*':
-          return multiply(left, right)
+          return multiply(left, right, rates)
         case '/':
           return divide(left, right, rates)
         case '%':

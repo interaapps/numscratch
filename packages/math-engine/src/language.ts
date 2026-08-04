@@ -4,38 +4,18 @@ import {
   isBuiltinName,
   isConstantName,
 } from './evaluator.ts'
-import { CURRENCY_CODES, CURRENCY_SYMBOLS, getUnit, isCurrencyCode } from './units.ts'
-import type { HighlightToken, HighlightTokenKind, LanguageCompletion } from './types.ts'
+import {
+  CURRENCY_CODES,
+  CURRENCY_SYMBOLS,
+  createDimension,
+  dimensionsEqual,
+  getUnit,
+  isCurrencyCode,
+  UNIT_COMPLETION_NAMES,
+} from './units.ts'
+import type { HighlightToken, HighlightTokenKind, LanguageCompletion, RuntimeValue } from './types.ts'
 
 const KEYWORDS = new Set(['to', 'today', 'now', 'tomorrow', 'yesterday'])
-
-const UNIT_COMPLETIONS = [
-  'mm',
-  'cm',
-  'm',
-  'km',
-  'in',
-  'ft',
-  'yd',
-  'miles',
-  'mg',
-  'g',
-  'kg',
-  'pounds',
-  'ml',
-  'liter',
-  'gallon',
-  'ms',
-  'seconds',
-  'minutes',
-  'hours',
-  'days',
-  'weeks',
-  'months',
-  'years',
-  'km/h',
-  'mph',
-] as const
 
 const FUNCTION_DETAILS: Readonly<Record<string, string>> = Object.freeze({
   sqrt: 'Square root',
@@ -62,6 +42,15 @@ const FUNCTION_DETAILS: Readonly<Record<string, string>> = Object.freeze({
   ln: 'Natural logarithm',
   log: 'Logarithm with an optional base',
   exp: 'Exponential function',
+  area: 'Rectangle area from width and height',
+  squareArea: 'Square area from side length',
+  triangleArea: 'Triangle area from base and height',
+  circleArea: 'Circle area from radius',
+  perimeter: 'Rectangle perimeter from width and height',
+  circumference: 'Circle circumference from radius',
+  volume: 'Cuboid volume from three side lengths',
+  sphereVolume: 'Sphere volume from radius',
+  cylinderVolume: 'Cylinder volume from radius and height',
 })
 
 const STATIC_COMPLETIONS: readonly LanguageCompletion[] = Object.freeze([
@@ -83,7 +72,7 @@ const STATIC_COMPLETIONS: readonly LanguageCompletion[] = Object.freeze([
     kind: 'keyword' as const,
     detail: name === 'to' ? 'Convert to a unit or currency' : 'Date and time value',
   })),
-  ...UNIT_COMPLETIONS.map((name) => ({
+  ...UNIT_COMPLETION_NAMES.map((name) => ({
     label: name,
     insertText: name,
     kind: 'unit' as const,
@@ -99,6 +88,42 @@ const STATIC_COMPLETIONS: readonly LanguageCompletion[] = Object.freeze([
 
 export function getLanguageCompletions(): readonly LanguageCompletion[] {
   return STATIC_COMPLETIONS
+}
+
+export function getCompatibleConversionCompletions(value: RuntimeValue): LanguageCompletion[] {
+  if (value.kind === 'currency') {
+    return [...CURRENCY_CODES].map((name) => ({
+      label: name,
+      insertText: name,
+      kind: 'currency',
+      detail: `Convert ${value.currency} to ${name}`,
+    }))
+  }
+  if (value.kind !== 'quantity') return []
+
+  const compatibleUnits = UNIT_COMPLETION_NAMES
+    .filter((name) => {
+      const unit = getUnit(name)
+      return unit && dimensionsEqual(unit.dimension, value.dimension)
+    })
+    .map((name) => ({
+      label: name,
+      insertText: name,
+      kind: 'unit' as const,
+      detail: 'Compatible unit',
+    }))
+
+  if (dimensionsEqual(value.dimension, createDimension({ currency: 1, time: -1 }))) {
+    const sourceCurrency = value.displayUnit?.symbol.match(/^([A-Z]{3})\//)?.[1]
+    const currencies = [...new Set([sourceCurrency, 'USD', 'EUR', 'GBP', 'JPY'].filter(Boolean))]
+    for (const currency of currencies) {
+      for (const period of ['hour', 'day', 'week', 'month', 'year']) {
+        const name = `${currency}/${period}`
+        compatibleUnits.push({ label: name, insertText: name, kind: 'unit', detail: 'Currency rate' })
+      }
+    }
+  }
+  return compatibleUnits
 }
 
 function classifyIdentifier(value: string, followingSource: string): HighlightTokenKind {
@@ -141,6 +166,13 @@ export function tokenizeForHighlighting(source: string): HighlightToken[] {
     if (number) {
       tokens.push({ kind: 'number', value: number[0] })
       cursor += number[0].length
+      continue
+    }
+
+    const symbolicUnit = rest.match(/^(?:°C|°F|°)/)
+    if (symbolicUnit) {
+      tokens.push({ kind: 'unit', value: symbolicUnit[0] })
+      cursor += symbolicUnit[0].length
       continue
     }
 

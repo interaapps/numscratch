@@ -1,48 +1,29 @@
-# frontend
+# Numscratch frontend
 
-This template should help get you started developing with Vue 3 in Vite.
+The frontend is a Vue and Vite application that provides the MathEditor, stores documents locally with RxDB, and optionally replicates account-scoped documents through the Numscratch API.
 
-## Recommended IDE Setup
-
-[VS Code](https://code.visualstudio.com/) + [Vue (Official)](https://marketplace.visualstudio.com/items?itemName=Vue.volar) (and disable Vetur).
-
-## Recommended Browser Setup
-
-- Chromium-based browsers (Chrome, Edge, Brave, etc.):
-  - [Vue.js devtools](https://chromewebstore.google.com/detail/vuejs-devtools/nhdogjmejiglipccpnnnanhbledajbpd)
-  - [Turn on Custom Object Formatter in Chrome DevTools](http://bit.ly/object-formatters)
-- Firefox:
-  - [Vue.js devtools](https://addons.mozilla.org/en-US/firefox/addon/vue-js-devtools/)
-  - [Turn on Custom Object Formatter in Firefox DevTools](https://fxdx.dev/firefox-devtools-custom-object-formatters/)
-
-## Type Support for `.vue` Imports in TS
-
-TypeScript cannot handle type information for `.vue` imports by default, so we replace the `tsc` CLI with `vue-tsc` for type checking. In editors, we need [Volar](https://marketplace.visualstudio.com/items?itemName=Vue.volar) to make the TypeScript language service aware of `.vue` types.
-
-## Customize configuration
-
-See [Vite Configuration Reference](https://vite.dev/config/).
-
-## Project Setup
+Run it from the workspace root:
 
 ```sh
-pnpm install
+pnpm --filter frontend dev
+pnpm --filter frontend type-check
+pnpm --filter frontend lint
+pnpm --filter frontend build
 ```
 
-### Compile and Hot-Reload for Development
+During development, Vite proxies `/api` to `http://localhost:3000`.
+
+## Progressive Web App
+
+Production builds include an installable web app manifest and a Workbox service worker. The app shell and local fonts are precached so document routes continue to work offline. API responses are intentionally not cached by the service worker.
+
+Numscratch checks for frontend updates when the app starts, returns online, regains focus, becomes visible, and every 30 minutes. When a new build is ready, the UI asks the user to update. The active document is flushed to RxDB before the new service worker is activated and the page reloads.
+
+Test the production PWA locally with:
 
 ```sh
-pnpm dev
+pnpm --filter frontend build
+pnpm --filter frontend preview
 ```
 
-### Type-Check, Compile and Minify for Production
-
-```sh
-pnpm build
-```
-
-### Lint with [ESLint](https://eslint.org/)
-
-```sh
-pnpm lint
-```
+See the [workspace README](../../README.md) for setup, OAuth configuration, synchronization behavior, and production deployment.

@@ -1,7 +1,12 @@
 export { MathDocument } from './document.ts'
 export { EvaluationError, evaluateExpression } from './evaluator.ts'
 export { formatNumber, formatValue } from './format.ts'
-export { getLanguageCompletions, tokenizeForHighlighting } from './language.ts'
+export { analyzeFunctionGraph } from './function-analysis.ts'
+export {
+  getCompatibleConversionCompletions,
+  getLanguageCompletions,
+  tokenizeForHighlighting,
+} from './language.ts'
 export { parseLine, SyntaxErrorWithPosition } from './parser.ts'
 export {
   CURRENCY_CODES,
@@ -18,4 +23,10 @@ export type {
   HighlightTokenKind,
   LanguageCompletion,
 } from './types.ts'
+export type {
+  FunctionFeatureKind,
+  FunctionGraphAnalysis,
+  FunctionGraphFeature,
+  FunctionGraphSample,
+} from './function-analysis.ts'
 export type { EvaluatorOptions } from './evaluator.ts'

@@ -47,6 +47,17 @@ function tokenize(source: string): Token[] {
       continue
     }
 
+    const symbolicUnit = rest.match(/^(?:°C|°F|°)/)
+    if (symbolicUnit) {
+      tokens.push({
+        kind: 'identifier',
+        value: symbolicUnit[0] === '°' ? 'deg' : symbolicUnit[0],
+        position: cursor,
+      })
+      cursor += symbolicUnit[0].length
+      continue
+    }
+
     const identifier = rest.match(/^[\p{L}_][\p{L}\p{N}_]*/u)
     if (identifier) {
       tokens.push({ kind: 'identifier', value: identifier[0], position: cursor })

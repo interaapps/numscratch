@@ -8,7 +8,7 @@ import {
 } from './evaluator.ts'
 import { formatValue } from './format.ts'
 import { parseLine } from './parser.ts'
-import { getUnit, isCurrencyCode } from './units.ts'
+import { createDimension, getUnit, isCurrencyCode } from './units.ts'
 import type {
   DocumentDefinition,
   DocumentSnapshot,
@@ -64,15 +64,17 @@ export class MathDocument {
   private nodes: DocumentNode[] = []
   private definitions = new Map<string, DocumentNode>()
   private objectProperties = new Map<number, Map<string, DocumentNode>>()
+  private reverseDependencies = new Map<number, Set<number>>()
   private nextNodeId = 1
-  private readonly evaluatorOptions: EvaluatorOptions
+  private evaluatorOptions: EvaluatorOptions
+  private functionEvaluator?: (name: string, args: RuntimeValue[]) => RuntimeValue
   private snapshot: DocumentSnapshot = {
     lines: [],
     stats: { parsedLines: 0, recalculatedLines: 0, cachedLines: 0 },
   }
 
   constructor(source = '', evaluatorOptions: EvaluatorOptions = {}) {
-    this.evaluatorOptions = evaluatorOptions
+    this.evaluatorOptions = { ...evaluatorOptions }
     this.update(source)
   }
 
@@ -222,6 +224,7 @@ export class MathDocument {
         reverseDependencies.set(dependencyId, dependents)
       }
     }
+    this.reverseDependencies = reverseDependencies
 
     const dirtyIds = new Set(changedNodeIds)
     const queue = [...changedNodeIds]
@@ -246,6 +249,50 @@ export class MathDocument {
   }
 
   getSnapshot(): DocumentSnapshot {
+    return this.snapshot
+  }
+
+  evaluateFunction(name: string, args: readonly number[]): RuntimeValue {
+    if (!this.functionEvaluator) throw new EvaluationError('The document is not ready')
+    return this.functionEvaluator(
+      name,
+      args.map((value) => ({
+        kind: 'quantity',
+        value,
+        dimension: createDimension(),
+      })),
+    )
+  }
+
+  setCurrencyRates(currencyRates: Readonly<Record<string, number>>): DocumentSnapshot {
+    if (this.evaluatorOptions.currencyRates === currencyRates) return this.snapshot
+    this.evaluatorOptions = { ...this.evaluatorOptions, currencyRates }
+
+    const dirtyIds = new Set(
+      this.nodes
+        .filter((node) =>
+          [...(node.parsed?.dependencies ?? [])].some((dependency) => isCurrencyCode(dependency)),
+        )
+        .map((node) => node.id),
+    )
+    const queue = [...dirtyIds]
+    while (queue.length > 0) {
+      const changedId = queue.shift()!
+      for (const dependentId of this.reverseDependencies.get(changedId) ?? []) {
+        if (dirtyIds.has(dependentId)) continue
+        dirtyIds.add(dependentId)
+        queue.push(dependentId)
+      }
+    }
+
+    for (const node of this.nodes) {
+      if (!dirtyIds.has(node.id)) continue
+      node.evaluated = false
+      node.value = undefined
+      node.evaluationError = undefined
+    }
+
+    this.snapshot = this.evaluateDocument(0)
     return this.snapshot
   }
 
@@ -404,6 +451,16 @@ export class MathDocument {
         }
       },
     })
+
+    this.functionEvaluator = (name, args) => {
+      const definition = this.definitions.get(name)
+      if (!definition || definition.parsed?.statement.kind !== 'function') {
+        throw new EvaluationError(`Unknown function: ${name}`)
+      }
+      const result = createContext(definition, new Map()).call(name, args)
+      if (!result) throw new EvaluationError(`Unknown function: ${name}`)
+      return result
+    }
 
     const lines: LineResult[] = this.nodes.map((node) => {
       const statement = node.parsed?.statement

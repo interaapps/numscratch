@@ -1,0 +1,24 @@
+name: numscratch
+
+services:
+  mariadb:
+    image: mariadb:11.8
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: numscratch
+      MARIADB_USER: numscratch
+      MARIADB_PASSWORD: numscratch
+      MARIADB_ROOT_PASSWORD: numscratch-root
+    ports:
+      - "${MARIADB_PORT:-3306}:3306"
+    volumes:
+      - numscratch-mariadb:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+volumes:
+  numscratch-mariadb:

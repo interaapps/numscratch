@@ -1,10 +1,20 @@
-export type DimensionKey = 'length' | 'mass' | 'time'
+export type DimensionKey =
+  | 'length'
+  | 'mass'
+  | 'time'
+  | 'temperature'
+  | 'current'
+  | 'data'
+  | 'angle'
+  | 'currency'
 
 export type Dimension = Record<DimensionKey, number>
 
 export interface DisplayUnit {
   symbol: string
   factor: number
+  /** Offset applied after scaling to obtain the canonical value. */
+  offset?: number
 }
 
 export interface QuantityValue {
@@ -13,6 +23,8 @@ export interface QuantityValue {
   value: number
   dimension: Dimension
   displayUnit?: DisplayUnit
+  /** Marks a bare unit identifier so affine units such as °C can be applied to a scalar. */
+  isUnitLiteral?: boolean
 }
 
 export interface CurrencyValue {

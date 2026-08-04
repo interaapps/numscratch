@@ -1,28 +1,22 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
 import {
+  getCompatibleConversionCompletions,
   getLanguageCompletions,
   MathDocument,
   tokenizeForHighlighting,
   type HighlightToken,
 } from '@numscratch/math-engine'
+import GraphControls from '@/components/math-editor/GraphControls.vue'
+import MathAutocomplete from '@/components/math-editor/MathAutocomplete.vue'
+import MathResults from '@/components/math-editor/MathResults.vue'
+import type { EditorSuggestion } from '@/components/math-editor/types'
+import {
+  currencyHistoryRanges,
+  useMathGraphs,
+} from '@/components/math-editor/useMathGraphs'
 
-interface EditorSuggestion {
-  label: string
-  insertText: string
-  kind:
-    | 'command'
-    | 'constant'
-    | 'currency'
-    | 'function'
-    | 'keyword'
-    | 'object'
-    | 'property'
-    | 'unit'
-    | 'variable'
-  detail: string
-  command?: 'sumAbove'
-}
+const GraphDialog = defineAsyncComponent(() => import('@/components/GraphDialog.vue'))
 
 interface CompletionContext {
   start: number
@@ -32,45 +26,14 @@ interface CompletionContext {
   lineEnd: number
 }
 
-const initialSource = `# Variables and calculations
-a = 100
-b = 50
+const props = defineProps<{
+  modelValue: string
+  currencyRates?: Readonly<Record<string, number>>
+}>()
+const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
-a - b
-* 5
-
-# Units and conversions
-distance = 100km
-distanceInMiles = distance to miles
-speed = 120km/h
-speed to mph
-
-# Lists and objects
-expenses = [10, 20, 30]
-avg expenses
-accounts {
-  checking = 1000€
-  brokerage = 500€
-}
-sum accounts
-
-# Functions and constants
-f(x) = 10 * x
-f(5)
-sqrt(144)
-round(pi, 4)
-
-# Type / to open commands
-# /sumAbove inserts the sum of every variable above
-
-# Dates and currencies
-today + 30 days
-2026-08-03 - 2026-06-01
-1 month to days
-100€ to USD`
-
-const source = ref(initialSource)
-const mathDocument = new MathDocument(initialSource)
+const source = ref(props.modelValue)
+const mathDocument = new MathDocument(props.modelValue, { currencyRates: props.currencyRates })
 const snapshot = shallowRef(mathDocument.getSnapshot())
 const workspace = ref<HTMLDivElement>()
 const editorPane = ref<HTMLDivElement>()
@@ -84,6 +47,22 @@ const autocompletePosition = ref({ left: '1rem', top: '3rem' })
 const hoveredLineTop = ref(0)
 const hoveredLineVisible = ref(false)
 let lastPointerClientY: number | undefined
+
+const {
+  closeGraph,
+  currencyHistoryRange,
+  functionMaximum,
+  functionMinimum,
+  graphError,
+  graphLoading,
+  graphOption,
+  graphState,
+  graphSubtitle,
+  graphTitle,
+  openGraph,
+  setCurrencyHistoryRange,
+  updateFunctionGraph,
+} = useMathGraphs(mathDocument)
 
 const highlightedTokens = computed(() => tokenizeForHighlighting(source.value))
 const definitionNames = computed(
@@ -99,6 +78,7 @@ function highlightClass(token: HighlightToken): string {
 
 function updateDocument(): void {
   snapshot.value = mathDocument.update(source.value)
+  emit('update:modelValue', source.value)
   void nextTick(() => {
     syncScroll()
     refreshAutocomplete()
@@ -211,6 +191,43 @@ function refreshAutocomplete(): void {
     return
   }
 
+  const conversionMatch = linePrefix.match(/\bto\s+([\p{L}\p{N}_°²³/Ω]*)$/u)
+  if (conversionMatch) {
+    const query = (conversionMatch[1] ?? '').toLowerCase()
+    const sourceBeforeTo = linePrefix.slice(0, conversionMatch.index).trimEnd()
+    const precedingLines = source.value.split('\n').slice(0, context.lineIndex)
+    const probe = new MathDocument([...precedingLines, sourceBeforeTo].join('\n'), {
+      currencyRates: props.currencyRates,
+    })
+    const probeValue = probe.getSnapshot().lines.at(-1)?.value
+    const available = probeValue
+      ? getCompatibleConversionCompletions(probeValue)
+      : getLanguageCompletions().filter(
+          (suggestion) => suggestion.kind === 'unit' || suggestion.kind === 'currency',
+        )
+
+    suggestions.value = available
+      .filter((suggestion) => suggestion.label.toLowerCase().includes(query))
+      .sort((left, right) => {
+        const leftStarts = left.label.toLowerCase().startsWith(query) ? 0 : 1
+        const rightStarts = right.label.toLowerCase().startsWith(query) ? 0 : 1
+        return leftStarts - rightStarts || left.label.localeCompare(right.label)
+      })
+      .slice(0, 60)
+    if (suggestions.value.length === 0) {
+      closeAutocomplete()
+      return
+    }
+    completionContext.value = {
+      ...context,
+      start: caret - (conversionMatch[1]?.length ?? 0),
+      end: caret,
+    }
+    selectedSuggestion.value = 0
+    void nextTick(updateAutocompletePosition)
+    return
+  }
+
   const memberMatch = linePrefix.match(/([\p{L}_][\p{L}\p{N}_]*)\.([\p{L}\p{N}_]*)$/u)
   if (memberMatch) {
     const objectName = memberMatch[1]!
@@ -315,10 +332,6 @@ function closeAutocomplete(): void {
   selectedSuggestion.value = 0
 }
 
-function isActiveCompletionLine(lineIndex: number): boolean {
-  return completionContext.value?.lineIndex === lineIndex && suggestions.value.length > 0
-}
-
 function replaceSourceRange(
   start: number,
   end: number,
@@ -328,6 +341,7 @@ function replaceSourceRange(
 ): void {
   source.value = `${source.value.slice(0, start)}${replacement}${source.value.slice(end)}`
   snapshot.value = mathDocument.update(source.value)
+  emit('update:modelValue', source.value)
   closeAutocomplete()
   void nextTick(() => {
     editor.value?.focus()
@@ -424,6 +438,35 @@ function handleKeydown(event: KeyboardEvent): void {
 function handleBlur(): void {
   window.setTimeout(closeAutocomplete, 100)
 }
+
+watch(
+  () => props.modelValue,
+  (value) => {
+    if (value === source.value) return
+    const selectionStart = editor.value?.selectionStart
+    const selectionEnd = editor.value?.selectionEnd
+    source.value = value
+    snapshot.value = mathDocument.update(value)
+    closeAutocomplete()
+    void nextTick(() => {
+      if (selectionStart !== undefined && selectionEnd !== undefined) {
+        editor.value?.setSelectionRange(
+          Math.min(selectionStart, value.length),
+          Math.min(selectionEnd, value.length),
+        )
+      }
+      syncScroll()
+    })
+  },
+)
+
+watch(
+  () => props.currencyRates,
+  (rates) => {
+    if (!rates) return
+    snapshot.value = mathDocument.setCurrencyRates(rates)
+  },
+)
 </script>
 
 <template>
@@ -456,8 +499,11 @@ function handleBlur(): void {
         <textarea
           ref="editor"
           v-model="source"
+          role="combobox"
           aria-autocomplete="list"
-          aria-controls="math-autocomplete"
+          aria-haspopup="listbox"
+          :aria-controls="suggestions.length > 0 ? 'math-autocomplete' : undefined"
+          :aria-activedescendant="suggestions.length > 0 ? `math-suggestion-${selectedSuggestion}` : undefined"
           :aria-expanded="suggestions.length > 0"
           aria-label="Math expressions"
           autocomplete="off"
@@ -473,58 +519,49 @@ function handleBlur(): void {
           @scroll="syncScroll"
         />
 
-        <div
+        <MathAutocomplete
           v-if="suggestions.length > 0"
-          id="math-autocomplete"
-          class="font-mono absolute z-[5] max-h-[17.5rem] w-[min(21.25rem,calc(100%-1rem))] overflow-y-auto rounded-lg border border-[#d6d5cb] bg-[rgb(255_255_252_/_98%)] p-1 shadow-[0_12px_32px_rgb(39_39_33_/_14%)]"
-          :style="autocompletePosition"
-          role="listbox"
-        >
-          <button
-            v-for="(suggestion, index) in suggestions"
-            :key="`${suggestion.kind}-${suggestion.label}`"
-            class="grid w-full grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-2 rounded-[0.3rem] border-0 bg-transparent px-2 py-[0.4rem] text-left text-[#3b3b35] aria-selected:bg-[#eeeee7]"
-            type="button"
-            role="option"
-            :aria-selected="index === selectedSuggestion"
-            @mouseenter="selectedSuggestion = index"
-            @mousedown.prevent="applySuggestion(suggestion)"
-          >
-            <span class="grid size-[1.4rem] place-items-center rounded-sm bg-[#f0e8dc] text-[0.65rem] font-bold text-[#806148] uppercase">{{ suggestion.kind === 'command' ? '/' : suggestion.kind.slice(0, 1) }}</span>
-            <span class="flex min-w-0 flex-col gap-[0.1rem]">
-              <strong class="overflow-hidden text-[0.76rem] font-semibold text-ellipsis whitespace-nowrap">{{ suggestion.label }}</strong>
-              <small class="overflow-hidden text-[0.62rem] text-ellipsis whitespace-nowrap text-[#8d8c82]">{{ suggestion.detail }}</small>
-            </span>
-            <span class="text-[0.58rem] text-[#aaa99f] uppercase max-[760px]:hidden">{{ suggestion.kind }}</span>
-          </button>
-        </div>
+          :suggestions="suggestions"
+          :selected-index="selectedSuggestion"
+          :position="autocompletePosition"
+          @highlight="selectedSuggestion = $event"
+          @select="applySuggestion"
+        />
       </div>
 
       <div
         ref="results"
         class="font-mono min-h-0 min-w-0 overflow-x-auto overflow-y-hidden bg-white px-4 py-3 text-[0.9rem] leading-[var(--line-height)] text-[#56564f]"
-        aria-live="polite"
       >
-        <div
-          v-for="(line, lineIndex) in snapshot.lines"
-          :key="line.id"
-          class="flex h-[var(--line-height)] min-w-max items-baseline gap-[0.65rem] whitespace-nowrap"
-          :title="isActiveCompletionLine(lineIndex) ? undefined : line.error"
-        >
-          <span
-            v-if="line.error && !isActiveCompletionLine(lineIndex)"
-            class="w-3 text-[#b14b3b] select-none"
-          >!</span>
-          <span v-else-if="line.formatted" class="w-3 text-[#b0afa6] select-none">=</span>
-          <span
-            class="font-medium"
-            :class="line.error && !isActiveCompletionLine(lineIndex)
-              ? 'max-w-[28rem] overflow-hidden text-ellipsis text-[#b14b3b]'
-              : 'text-[#2e6559]'"
-          >{{ isActiveCompletionLine(lineIndex) ? '' : line.error || line.formatted }}</span>
-        </div>
+        <MathResults
+          :lines="snapshot.lines"
+          :active-completion-line="suggestions.length > 0 ? completionContext?.lineIndex : undefined"
+          @open-graph="openGraph"
+        />
       </div>
     </div>
+
+    <GraphDialog
+      v-if="graphState"
+      :title="graphTitle"
+      :subtitle="graphSubtitle"
+      :option="graphOption"
+      :loading="graphLoading"
+      :error="graphError"
+      @close="closeGraph"
+    >
+      <template #controls>
+        <GraphControls
+          v-model:minimum="functionMinimum"
+          v-model:maximum="functionMaximum"
+          :graph="graphState"
+          :ranges="currencyHistoryRanges"
+          :active-range="currencyHistoryRange"
+          @bounds-change="updateFunctionGraph"
+          @range-change="setCurrencyHistoryRange"
+        />
+      </template>
+    </GraphDialog>
   </section>
 </template>
 
