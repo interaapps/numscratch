@@ -1,4 +1,5 @@
 import { CURRENCY_SYMBOLS } from './units.ts'
+import { basedNumberKind, parseNumberLiteral, readBasedNumberLiteral } from './numeric-literals.ts'
 import type { Expression, ParsedLine, Statement } from './types.ts'
 
 type TokenKind = 'number' | 'date' | 'identifier' | 'operator' | 'eof'
@@ -38,6 +39,18 @@ function tokenize(source: string): Token[] {
       tokens.push({ kind: 'date', value: date[0], position: cursor })
       cursor += date[0].length
       continue
+    }
+
+    const basedNumber = readBasedNumberLiteral(rest)
+    if (basedNumber) {
+      tokens.push({ kind: 'number', value: basedNumber, position: cursor })
+      cursor += basedNumber.length
+      continue
+    }
+
+    const invalidBasedNumber = basedNumberKind(rest)
+    if (invalidBasedNumber) {
+      throw new SyntaxErrorWithPosition(`Invalid ${invalidBasedNumber} literal`, cursor)
     }
 
     const number = rest.match(/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/)
@@ -296,7 +309,7 @@ class Parser {
 
   private parsePrimary(): Expression {
     const token = this.advance()
-    if (token.kind === 'number') return { type: 'number', value: Number(token.value) }
+    if (token.kind === 'number') return { type: 'number', value: parseNumberLiteral(token.value) }
     if (token.kind === 'date') return { type: 'date', value: token.value }
 
     if (token.kind === 'identifier') {

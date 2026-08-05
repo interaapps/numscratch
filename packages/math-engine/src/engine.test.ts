@@ -54,6 +54,29 @@ test('evaluates arithmetic with standard precedence and constants', () => {
   assert.deepEqual(results, ['14', '20', '512', '120', '3.1416'])
 })
 
+test('supports binary and hexadecimal number literals', () => {
+  const results = evaluate([
+    '0b1010',
+    '0B1111 + 1',
+    '0b1111_0000',
+    '0xFF',
+    '0X10 + 0b10',
+    '0xFF_FF',
+    'and(0b1100, 0b1010)',
+    'leftShift(0x01, 4)',
+    '0b10kg to g',
+  ].join('\n'))
+
+  assert.deepEqual(results, ['10', '16', '240', '255', '18', '65,535', '8', '16', '2,000 g'])
+  assert.match(evaluate('0b102')[0]!, /Invalid binary literal/)
+  assert.match(evaluate('0xGG')[0]!, /Invalid hexadecimal literal/)
+
+  const highlighted = tokenizeForHighlighting('mask = 0b1111_0000 | color = 0xFF00AA')
+    .filter((token) => token.kind === 'number')
+    .map((token) => token.value)
+  assert.deepEqual(highlighted, ['0b1111_0000', '0xFF00AA'])
+})
+
 test('resolves variables and applies leading operators to the previous result', () => {
   const results = evaluate(['a = 100', 'b = 50', '', 'a - b', '* 5', '+ 10'].join('\n'))
   assert.deepEqual(results, ['100', '50', '', '50', '250', '260'])

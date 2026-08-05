@@ -14,6 +14,7 @@ import {
   UNIT_COMPLETION_NAMES,
 } from './units.ts'
 import type { HighlightToken, HighlightTokenKind, LanguageCompletion, RuntimeValue } from './types.ts'
+import { readBasedNumberLiteral } from './numeric-literals.ts'
 
 const KEYWORDS = new Set(['to', 'today', 'now', 'tomorrow', 'yesterday'])
 
@@ -202,6 +203,13 @@ export function tokenizeForHighlighting(source: string): HighlightToken[] {
     if (date) {
       tokens.push({ kind: 'date', value: date[0] })
       cursor += date[0].length
+      continue
+    }
+
+    const basedNumber = readBasedNumberLiteral(rest)
+    if (basedNumber) {
+      tokens.push({ kind: 'number', value: basedNumber })
+      cursor += basedNumber.length
       continue
     }
 

@@ -2,6 +2,19 @@
 
 The math engine parses and incrementally evaluates line-based calculations. It does not use JavaScript `eval`.
 
+## Number literals
+
+Decimal, binary, and hexadecimal numbers can be mixed in the same expression. Binary literals use `0b`; hexadecimal literals use `0x`. Prefixes are case-insensitive, and `_` separators are allowed between digits:
+
+```text
+0b1010 + 5              # 15
+0xFF                    # 255
+and(0b1100, 0b1010)     # 8
+0xFF_FF                 # 65,535
+```
+
+Like decimal literals, based literals can be written directly before a unit, for example `0b10kg`.
+
 ## Collections
 
 Lists use square brackets:
