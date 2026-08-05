@@ -25,6 +25,7 @@ import type {
 export interface EvaluatorOptions {
   currencyRates?: Readonly<Record<string, number>>
   now?: () => Date
+  dateTimePrecision?: 'second' | 'millisecond'
 }
 
 export interface EvaluationContext {
@@ -374,20 +375,38 @@ function convertCurrency(
 }
 
 function parseDate(source: string): DateValue {
-  const [yearText, monthText, dayText] = source.split('-')
+  const match = source.match(
+    /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/,
+  )
+  if (!match) throw new EvaluationError(`Invalid date: ${source}`)
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText, millisecondText] = match
   const year = Number(yearText)
   const month = Number(monthText)
   const day = Number(dayText)
-  const date = new Date(year, month - 1, day)
+  const hour = Number(hourText ?? 0)
+  const minute = Number(minuteText ?? 0)
+  const second = Number(secondText ?? 0)
+  const millisecond = Number((millisecondText ?? '0').padEnd(3, '0'))
+  const date = new Date(year, month - 1, day, hour, minute, second, millisecond)
   if (
     date.getFullYear() !== year ||
     date.getMonth() !== month - 1 ||
-    date.getDate() !== day
+    date.getDate() !== day ||
+    date.getHours() !== hour ||
+    date.getMinutes() !== minute ||
+    date.getSeconds() !== second ||
+    date.getMilliseconds() !== millisecond
   ) {
     throw new EvaluationError(`Invalid date: ${source}`)
   }
-  date.setHours(0, 0, 0, 0)
-  return { kind: 'date', timestamp: date.getTime() }
+  const precision = millisecondText
+    ? 'millisecond'
+    : secondText
+      ? 'second'
+      : minuteText
+        ? 'minute'
+        : 'date'
+  return { kind: 'date', timestamp: date.getTime(), precision }
 }
 
 function addDuration(dateValue: DateValue, duration: QuantityValue, direction: 1 | -1): DateValue {
@@ -405,7 +424,26 @@ function addDuration(dateValue: DateValue, duration: QuantityValue, direction: 1
   } else {
     date.setTime(date.getTime() + direction * duration.value * 1_000)
   }
-  return { kind: 'date', timestamp: date.getTime() }
+  const usesSubSecondUnit = display?.symbol === 'ms'
+  const isWholeCalendarUnit =
+    (display?.symbol === 'month' || display?.symbol === 'year') &&
+    amount !== undefined &&
+    Number.isInteger(amount)
+  const usesSubDayDuration = !isWholeCalendarUnit && duration.value % 86_400 !== 0
+  const precision = usesSubSecondUnit
+    ? 'millisecond'
+    : dateValue.precision === 'date' && usesSubDayDuration
+      ? 'second'
+      : dateValue.precision
+  return { kind: 'date', timestamp: date.getTime(), precision }
+}
+
+function isPercent(value: QuantityValue): boolean {
+  return isDimensionless(value.dimension) && value.displayUnit?.symbol === '%'
+}
+
+function isBareScalar(value: QuantityValue): boolean {
+  return isDimensionless(value.dimension) && !value.displayUnit
 }
 
 function mapCollectionBinary(
@@ -526,6 +564,12 @@ function add(
 
   if (left.kind === 'quantity' && right.kind === 'quantity') {
     ensureCompatible(left, right)
+    if (isPercent(left) && isBareScalar(right)) {
+      return quantity(left.value + right.value / 100, { ...left.dimension }, left.displayUnit)
+    }
+    if (isBareScalar(left) && isPercent(right)) {
+      return quantity(left.value / 100 + right.value, { ...right.dimension }, right.displayUnit)
+    }
     return quantity(left.value + right.value, { ...left.dimension }, left.displayUnit ?? right.displayUnit)
   }
   throw new EvaluationError('These values cannot be added')
@@ -572,6 +616,12 @@ function subtract(
   }
   if (left.kind === 'quantity' && right.kind === 'quantity') {
     ensureCompatible(left, right)
+    if (isPercent(left) && isBareScalar(right)) {
+      return quantity(left.value - right.value / 100, { ...left.dimension }, left.displayUnit)
+    }
+    if (isBareScalar(left) && isPercent(right)) {
+      return quantity(left.value / 100 - right.value, { ...right.dimension }, right.displayUnit)
+    }
     return quantity(left.value - right.value, { ...left.dimension }, left.displayUnit ?? right.displayUnit)
   }
   throw new EvaluationError('These values cannot be subtracted')
@@ -2170,7 +2220,6 @@ export function isReservedName(name: string): boolean {
     isConstantName(normalized) ||
     BUILTIN_NAMES.has(normalized) ||
     ['today', 'now', 'tomorrow', 'yesterday'].includes(normalized) ||
-    Boolean(getUnit(name)) ||
     isCurrencyCode(name)
   )
 }
@@ -2195,6 +2244,10 @@ export function evaluateExpression(
       return value
     }
     case 'identifier': {
+      if (expression.unitLiteral) {
+        const unitLiteral = quantityFromUnit(expression.name)
+        if (unitLiteral) return unitLiteral
+      }
       const resolved = context.resolve(expression.name)
       if (resolved) return resolved
 
@@ -2207,9 +2260,15 @@ export function evaluateExpression(
         date.setHours(0, 0, 0, 0)
         if (normalized === 'tomorrow') date.setDate(date.getDate() + 1)
         if (normalized === 'yesterday') date.setDate(date.getDate() - 1)
-        return { kind: 'date', timestamp: date.getTime() }
+        return { kind: 'date', timestamp: date.getTime(), precision: 'date' }
       }
-      if (normalized === 'now') return { kind: 'date', timestamp: now().getTime() }
+      if (normalized === 'now') {
+        return {
+          kind: 'date',
+          timestamp: now().getTime(),
+          precision: options.dateTimePrecision ?? 'second',
+        }
+      }
 
       const unit = quantityFromUnit(expression.name)
       if (unit) return unit

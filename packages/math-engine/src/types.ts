@@ -36,6 +36,7 @@ export interface CurrencyValue {
 export interface DateValue {
   kind: 'date'
   timestamp: number
+  precision: 'date' | 'minute' | 'second' | 'millisecond'
 }
 
 export interface FunctionValue {
@@ -89,6 +90,8 @@ export interface DateExpression {
 export interface IdentifierExpression {
   type: 'identifier'
   name: string
+  /** Unit syntax created by implicit adjacency, for example `5 hours`. */
+  unitLiteral?: boolean
 }
 
 export interface PreviousExpression {
@@ -107,6 +110,7 @@ export interface BinaryExpression {
   operator: '+' | '-' | '*' | '/' | '%' | '^'
   left: Expression
   right: Expression
+  implicit?: boolean
 }
 
 export interface FactorialExpression {
@@ -192,6 +196,7 @@ export type Statement =
 export interface ParsedLine {
   statement: Statement
   dependencies: Set<string>
+  unitNames: Set<string>
   usesPrevious: boolean
 }
 

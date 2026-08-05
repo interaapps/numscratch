@@ -46,6 +46,8 @@ function register(
   }
 }
 
+register(['percent'], '%', 0.01, DIMENSIONLESS)
+
 register(['mm', 'millimeter', 'millimeters', 'millimetre', 'millimetres'], 'mm', 0.001, length())
 register(['cm', 'centimeter', 'centimeters', 'centimetre', 'centimetres'], 'cm', 0.01, length())
 register(['m', 'meter', 'meters', 'metre', 'metres'], 'm', 1, length())
@@ -206,6 +208,7 @@ register(['atm', 'atmosphere', 'atmospheres'], 'atm', 101_325, pressure)
 register(['torr', 'mmHg'], 'torr', 133.322_368_421, pressure)
 
 export const UNIT_COMPLETION_NAMES: readonly string[] = Object.freeze([
+  'percent',
   'mm', 'cm', 'm', 'km', 'in', 'ft', 'yd', 'miles',
   'mm²', 'cm²', 'm²', 'km²', 'ft²', 'acre', 'ha',
   'mL', 'liter', 'm³', 'gallon',

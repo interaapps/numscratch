@@ -79,6 +79,7 @@ export class MathDocument {
   }
 
   update(source: string): DocumentSnapshot {
+    const previousTimePrecision = this.evaluatorOptions.dateTimePrecision ?? 'second'
     const lines = source.replace(/\r\n?/g, '\n').split('\n')
     const oldNodes = this.nodes
     let prefixLength = 0
@@ -226,6 +227,14 @@ export class MathDocument {
     }
     this.reverseDependencies = reverseDependencies
 
+    const nextTimePrecision = this.usesMillisecondUnit() ? 'millisecond' : 'second'
+    this.evaluatorOptions = { ...this.evaluatorOptions, dateTimePrecision: nextTimePrecision }
+    if (nextTimePrecision !== previousTimePrecision) {
+      for (const node of this.nodes) {
+        if (node.parsed?.dependencies.has('now')) changedNodeIds.add(node.id)
+      }
+    }
+
     const dirtyIds = new Set(changedNodeIds)
     const queue = [...changedNodeIds]
     while (queue.length > 0) {
@@ -249,6 +258,41 @@ export class MathDocument {
   }
 
   getSnapshot(): DocumentSnapshot {
+    return this.snapshot
+  }
+
+  /** Returns the live refresh cadence needed by this document, or undefined for static documents. */
+  getTimeRefreshInterval(): number | undefined {
+    const usesNow = this.nodes.some((node) => node.parsed?.dependencies.has('now'))
+    if (!usesNow) return undefined
+    return this.usesMillisecondUnit() ? 50 : 1_000
+  }
+
+  /** Re-evaluates only `now` expressions and nodes that depend on them. */
+  refreshTime(): DocumentSnapshot {
+    const dirtyIds = new Set(
+      this.nodes
+        .filter((node) => node.parsed?.dependencies.has('now'))
+        .map((node) => node.id),
+    )
+    const queue = [...dirtyIds]
+    while (queue.length > 0) {
+      const changedId = queue.shift()!
+      for (const dependentId of this.reverseDependencies.get(changedId) ?? []) {
+        if (dirtyIds.has(dependentId)) continue
+        dirtyIds.add(dependentId)
+        queue.push(dependentId)
+      }
+    }
+
+    if (dirtyIds.size === 0) return this.snapshot
+    for (const node of this.nodes) {
+      if (!dirtyIds.has(node.id)) continue
+      node.evaluated = false
+      node.value = undefined
+      node.evaluationError = undefined
+    }
+    this.snapshot = this.evaluateDocument(0)
     return this.snapshot
   }
 
@@ -346,6 +390,12 @@ export class MathDocument {
       node.parseError = errorMessage(error)
     }
     return node
+  }
+
+  private usesMillisecondUnit(): boolean {
+    return this.nodes.some((node) =>
+      [...(node.parsed?.unitNames ?? [])].some((name) => getUnit(name)?.symbol === 'ms'),
+    )
   }
 
   private evaluateDocument(parsedLines: number): DocumentSnapshot {

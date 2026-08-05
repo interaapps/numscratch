@@ -51,6 +51,7 @@ const hoveredLineTop = ref(0)
 const hoveredLineVisible = ref(false)
 const inputPanelOpen = ref(false)
 let lastPointerClientY: number | undefined
+let timeRefreshTimer: ReturnType<typeof window.setTimeout> | undefined
 
 const {
   closeGraph,
@@ -82,11 +83,27 @@ function highlightClass(token: HighlightToken): string {
 
 function updateDocument(): void {
   snapshot.value = mathDocument.update(source.value)
+  scheduleTimeRefresh()
   emit('update:modelValue', source.value)
   void nextTick(() => {
     syncScroll()
     refreshAutocomplete()
   })
+}
+
+function scheduleTimeRefresh(): void {
+  if (timeRefreshTimer !== undefined) window.clearTimeout(timeRefreshTimer)
+  timeRefreshTimer = undefined
+  const interval = mathDocument.getTimeRefreshInterval()
+  if (!interval) return
+
+  const delay = interval === 1_000
+    ? Math.max(25, 1_000 - (Date.now() % 1_000) + 5)
+    : interval
+  timeRefreshTimer = window.setTimeout(() => {
+    snapshot.value = mathDocument.refreshTime()
+    scheduleTimeRefresh()
+  }, delay)
 }
 
 function syncScroll(): void {
@@ -347,6 +364,7 @@ function replaceSourceRange(
   const previousScrollLeft = editor.value?.scrollLeft ?? 0
   source.value = `${source.value.slice(0, start)}${replacement}${source.value.slice(end)}`
   snapshot.value = mathDocument.update(source.value)
+  scheduleTimeRefresh()
   emit('update:modelValue', source.value)
   closeAutocomplete()
   void nextTick(() => {
@@ -464,8 +482,14 @@ function handleMathInputShortcut(): void {
   if (!inputPanelOpen.value) editor.value?.focus()
 }
 
-onMounted(() => window.addEventListener('numscratch:toggle-math-input', handleMathInputShortcut))
-onBeforeUnmount(() => window.removeEventListener('numscratch:toggle-math-input', handleMathInputShortcut))
+onMounted(() => {
+  window.addEventListener('numscratch:toggle-math-input', handleMathInputShortcut)
+  scheduleTimeRefresh()
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('numscratch:toggle-math-input', handleMathInputShortcut)
+  if (timeRefreshTimer !== undefined) window.clearTimeout(timeRefreshTimer)
+})
 
 function handleKeydown(event: KeyboardEvent): void {
   if (props.readOnly) return
@@ -515,6 +539,7 @@ watch(
     const selectionEnd = editor.value?.selectionEnd
     source.value = value
     snapshot.value = mathDocument.update(value)
+    scheduleTimeRefresh()
     closeAutocomplete()
     void nextTick(() => {
       if (selectionStart !== undefined && selectionEnd !== undefined) {

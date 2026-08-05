@@ -1,4 +1,4 @@
-import { CURRENCY_SYMBOLS } from './units.ts'
+import { CURRENCY_SYMBOLS, getUnit } from './units.ts'
 import { basedNumberKind, parseNumberLiteral, readBasedNumberLiteral } from './numeric-literals.ts'
 import type { Expression, ParsedLine, Statement } from './types.ts'
 
@@ -34,7 +34,9 @@ function tokenize(source: string): Token[] {
 
     if (rest.startsWith('#')) break
 
-    const date = rest.match(/^\d{4}-\d{2}-\d{2}(?!\d)/)
+    const date = rest.match(
+      /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?)?(?![\d:])/,
+    )
     if (date) {
       tokens.push({ kind: 'date', value: date[0], position: cursor })
       cursor += date[0].length
@@ -86,6 +88,23 @@ function tokenize(source: string): Token[] {
     }
 
     const character = rest[0]
+    if (character === '%') {
+      const previous = tokens.at(-1)
+      const following = rest.slice(1).match(/^\s*([^\s]?)/)?.[1] ?? ''
+      const followsValue =
+        previous?.kind === 'number' ||
+        previous?.kind === 'date' ||
+        previous?.kind === 'identifier' ||
+        previous?.value === ')' ||
+        previous?.value === ']' ||
+        previous?.value === '!'
+      const startsRightOperand = Boolean(following && /[\p{L}\p{N}_.([]/u.test(following))
+      if (followsValue && !startsRightOperand) {
+        tokens.push({ kind: 'identifier', value: 'percent', position: cursor })
+        cursor += 1
+        continue
+      }
+    }
     if (character && '+-*/^%!=(),.[]{}'.includes(character)) {
       tokens.push({ kind: 'operator', value: character, position: cursor })
       cursor += 1
@@ -252,11 +271,14 @@ class Parser {
     while (true) {
       const token = this.current()
       if (this.startsPrimary(token) && token.value.toLowerCase() !== 'to') {
+        const right = this.parseUnary()
+        if (right.type === 'identifier' && getUnit(right.name)) right.unitLiteral = true
         expression = {
           type: 'binary',
           operator: '*',
           left: expression,
-          right: this.parseUnary(),
+          right,
+          implicit: true,
         }
         continue
       }
@@ -410,7 +432,7 @@ function collectDependencies(
     case 'previous':
       return true
     case 'identifier':
-      if (!boundNames.has(expression.name)) dependencies.add(expression.name)
+      if (!expression.unitLiteral && !boundNames.has(expression.name)) dependencies.add(expression.name)
       return false
     case 'unary':
     case 'factorial':
@@ -442,20 +464,63 @@ function collectDependencies(
   }
 }
 
+function collectUnitNames(
+  expression: Expression,
+  unitNames: Set<string>,
+  conversionTarget = false,
+): void {
+  switch (expression.type) {
+    case 'number':
+    case 'date':
+    case 'previous':
+      return
+    case 'identifier':
+      if (expression.unitLiteral || (conversionTarget && getUnit(expression.name))) {
+        unitNames.add(expression.name)
+      }
+      return
+    case 'unary':
+    case 'factorial':
+      collectUnitNames(expression.argument, unitNames, conversionTarget)
+      return
+    case 'binary':
+      collectUnitNames(expression.left, unitNames, conversionTarget)
+      collectUnitNames(expression.right, unitNames, conversionTarget)
+      return
+    case 'call':
+      expression.arguments.forEach((argument) =>
+        collectUnitNames(argument, unitNames, conversionTarget),
+      )
+      return
+    case 'conversion':
+      collectUnitNames(expression.value, unitNames)
+      collectUnitNames(expression.target, unitNames, true)
+      return
+    case 'list':
+      expression.items.forEach((item) => collectUnitNames(item, unitNames, conversionTarget))
+      return
+    case 'member':
+      collectUnitNames(expression.object, unitNames, conversionTarget)
+  }
+}
+
 export function parseLine(source: string): ParsedLine {
   const statement = new Parser(tokenize(source.trim())).parseStatement()
   const dependencies = new Set<string>()
+  const unitNames = new Set<string>()
   let usesPrevious = false
 
   if (statement.kind === 'assignment' || statement.kind === 'expression') {
     usesPrevious = collectDependencies(statement.expression, dependencies, new Set())
+    collectUnitNames(statement.expression, unitNames)
   } else if (statement.kind === 'function') {
     usesPrevious = collectDependencies(
       statement.expression,
       dependencies,
       new Set(statement.parameters),
     )
+    collectUnitNames(statement.expression, unitNames)
   }
 
-  return { statement, dependencies, usesPrevious }
+  return { statement, dependencies, unitNames, usesPrevious }
 }

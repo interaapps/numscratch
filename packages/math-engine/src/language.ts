@@ -199,7 +199,9 @@ export function tokenizeForHighlighting(source: string): HighlightToken[] {
       continue
     }
 
-    const date = rest.match(/^\d{4}-\d{2}-\d{2}(?!\d)/)
+    const date = rest.match(
+      /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?)?(?![\d:])/,
+    )
     if (date) {
       tokens.push({ kind: 'date', value: date[0] })
       cursor += date[0].length
@@ -246,6 +248,23 @@ export function tokenizeForHighlighting(source: string): HighlightToken[] {
     }
 
     const character = rest[0]!
+    if (character === '%') {
+      const previous = [...tokens].reverse().find((token) => token.kind !== 'whitespace')
+      const following = rest.slice(1).match(/^\s*([^\s]?)/)?.[1] ?? ''
+      const followsValue = Boolean(
+        previous &&
+        (
+          ['number', 'identifier', 'unit', 'constant', 'date'].includes(previous.kind) ||
+          [')', ']', '!'].includes(previous.value)
+        ),
+      )
+      const startsRightOperand = Boolean(following && /[\p{L}\p{N}_.([]/u.test(following))
+      if (followsValue && !startsRightOperand) {
+        tokens.push({ kind: 'unit', value: character })
+        cursor += 1
+        continue
+      }
+    }
     tokens.push({
       kind: '+-*/^%!=(),.[]{}×÷'.includes(character) ? 'operator' : 'text',
       value: character,

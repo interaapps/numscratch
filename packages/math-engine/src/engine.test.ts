@@ -289,6 +289,82 @@ test('supports date arithmetic and date differences', () => {
   assert.deepEqual(results, ['2026-09-03', '63 day', '2026-09-04'])
 })
 
+test('supports precise date-times and incrementally refreshes live time expressions', () => {
+  let current = new Date(2026, 6, 15, 10, 25, 30, 123)
+  const document = new MathDocument(
+    ['staticValue = 42', 'past = now - 1h', 'past + 1s'].join('\n'),
+    { now: () => new Date(current) },
+  )
+
+  assert.deepEqual(
+    document.getSnapshot().lines.map((line) => line.error ?? line.formatted),
+    ['42', '2026-07-15T09:25:30', '2026-07-15T09:25:31'],
+  )
+  assert.equal(document.getTimeRefreshInterval(), 1_000)
+
+  current = new Date(2026, 6, 15, 10, 25, 31, 373)
+  const refreshed = document.refreshTime()
+  assert.deepEqual(
+    refreshed.lines.map((line) => line.error ?? line.formatted),
+    ['42', '2026-07-15T09:25:31', '2026-07-15T09:25:32'],
+  )
+  assert.equal(refreshed.stats.parsedLines, 0)
+  assert.equal(refreshed.stats.recalculatedLines, 2)
+  assert.ok(refreshed.stats.cachedLines >= 1)
+
+  const millisecondDocument = new MathDocument('now - 1ms', {
+    now: () => new Date(2026, 6, 15, 10, 25, 30, 123),
+  })
+  assert.equal(millisecondDocument.getSnapshot().lines[0]!.formatted, '2026-07-15T10:25:30.122')
+  assert.equal(millisecondDocument.getTimeRefreshInterval(), 50)
+
+  assert.deepEqual(evaluate([
+    '2026-07-15T10:25',
+    '2026-07-15T10:25:30',
+    '2026-07-15T10:25:30.125',
+  ].join('\n')), [
+    '2026-07-15T10:25',
+    '2026-07-15T10:25:30',
+    '2026-07-15T10:25:30.125',
+  ])
+  assert.deepEqual(tokenizeForHighlighting('at = 2026-07-15T10:25').at(-1), {
+    kind: 'date',
+    value: '2026-07-15T10:25',
+  })
+})
+
+test('supports percentages without replacing modulo arithmetic', () => {
+  assert.deepEqual(evaluate([
+    '100 + 21%',
+    '100 - 21%',
+    '50% + 10%',
+    '10 % 3',
+    '10%3',
+  ].join('\n')), ['121%', '79%', '60%', '1', '1'])
+  assert.deepEqual(tokenizeForHighlighting('100 + 21 %').at(-1), {
+    kind: 'unit',
+    value: '%',
+  })
+})
+
+test('allows unit words as variables while keeping adjacent unit syntax', () => {
+  assert.deepEqual(evaluate([
+    'hours = 7',
+    'years = 2',
+    'hours + years',
+    '5 hours',
+    '3 years',
+  ].join('\n')), ['7', '2', '9', '5 h', '3 year'])
+})
+
+test('normalizes repeated units and places currency first in compound products', () => {
+  const document = new MathDocument(
+    ['a = 10m', 'b = 5m', 'a*b*450€'].join('\n'),
+    { currencyRates: { USD: 1, EUR: 1 } },
+  )
+  assert.equal(document.getSnapshot().lines[2]!.formatted, '22,500 EUR·m²')
+})
+
 test('supports user-defined and predefined functions', () => {
   const results = evaluate([
     'factor = 10',

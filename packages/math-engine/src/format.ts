@@ -68,15 +68,38 @@ function preferredDerivedDisplay(
 }
 
 function normalizeUnitSymbol(symbol: string): string {
-  const squaredProduct = symbol.match(/^(.+)\^2·(.+)$/)
-  if (squaredProduct && squaredProduct[1] === squaredProduct[2]) return `${squaredProduct[1]}³`
-  const productSquared = symbol.match(/^(.+)·(.+)\^2$/)
-  if (productSquared && productSquared[1] === productSquared[2]) return `${productSquared[1]}³`
-  return symbol
-    .replace(/^(.+)·\1·\1$/, '$1³')
-    .replace(/^(.+)·\1$/, '$1²')
-    .replace(/\^2$/, '²')
-    .replace(/\^3$/, '³')
+  const normalizeProduct = (product: string): string => {
+    const factors = new Map<string, number>()
+    for (const rawFactor of product.split('·')) {
+      const match = rawFactor.match(/^(.+?)(?:\^(\d+)|([²³]))?$/)
+      const base = match?.[1] ?? rawFactor
+      const exponent = match?.[2]
+        ? Number(match[2])
+        : match?.[3] === '²'
+          ? 2
+          : match?.[3] === '³'
+            ? 3
+            : 1
+      factors.set(base, (factors.get(base) ?? 0) + exponent)
+    }
+
+    const entries = [...factors.entries()].sort(([left], [right]) => {
+      const leftCurrency = /^[A-Z]{3}$/.test(left) ? 0 : 1
+      const rightCurrency = /^[A-Z]{3}$/.test(right) ? 0 : 1
+      return leftCurrency - rightCurrency
+    })
+    return entries
+      .map(([base, exponent]) => {
+        if (exponent === 1) return base
+        if (exponent === 2) return `${base}²`
+        if (exponent === 3) return `${base}³`
+        return `${base}^${exponent}`
+      })
+      .join('·')
+  }
+
+  const [numerator, ...denominators] = symbol.split('/')
+  return [normalizeProduct(numerator!), ...denominators.map(normalizeProduct)].join('/')
 }
 
 export function formatValue(value: RuntimeValue): string {
@@ -99,6 +122,7 @@ export function formatValue(value: RuntimeValue): string {
       const formatted = formatNumber((value.value - offset) / factor)
       if (!display) return formatted
       const symbol = normalizeUnitSymbol(display.symbol)
+      if (symbol === '%') return `${formatted}%`
       return `${formatted} ${symbol}`
     }
     case 'currency':
@@ -108,7 +132,16 @@ export function formatValue(value: RuntimeValue): string {
       const year = date.getFullYear().toString().padStart(4, '0')
       const month = (date.getMonth() + 1).toString().padStart(2, '0')
       const day = date.getDate().toString().padStart(2, '0')
-      return `${year}-${month}-${day}`
+      const datePart = `${year}-${month}-${day}`
+      if (value.precision === 'date') return datePart
+      const hour = date.getHours().toString().padStart(2, '0')
+      const minute = date.getMinutes().toString().padStart(2, '0')
+      const second = date.getSeconds().toString().padStart(2, '0')
+      if (value.precision === 'minute') return `${datePart}T${hour}:${minute}`
+      const secondPart = `${datePart}T${hour}:${minute}:${second}`
+      if (value.precision === 'second') return secondPart
+      const millisecond = date.getMilliseconds().toString().padStart(3, '0')
+      return `${secondPart}.${millisecond}`
     }
     case 'function':
       return `ƒ ${value.name}(${value.parameters.join(', ')})`
