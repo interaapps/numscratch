@@ -19,12 +19,20 @@ const KEYWORDS = new Set(['to', 'today', 'now', 'tomorrow', 'yesterday'])
 
 const FUNCTION_DETAILS: Readonly<Record<string, string>> = Object.freeze({
   sqrt: 'Square root',
+  cbrt: 'Cube root',
+  root: 'Nth root',
+  square: 'Square a value',
+  cube: 'Cube a value',
+  inv: 'Reciprocal',
   round: 'Round to an optional precision',
   floor: 'Round down',
   ceil: 'Round up',
+  trunc: 'Remove the fractional part',
   abs: 'Absolute value',
+  sign: 'Sign of a value',
   min: 'Smallest argument',
   max: 'Largest argument',
+  clamp: 'Limit a value to a range',
   sum: 'Sum all arguments',
   avg: 'Average of all arguments',
   mean: 'Average of all arguments',
@@ -39,9 +47,38 @@ const FUNCTION_DETAILS: Readonly<Record<string, string>> = Object.freeze({
   asin: 'Inverse sine',
   acos: 'Inverse cosine',
   atan: 'Inverse tangent',
+  arcsin: 'Inverse sine',
+  arccos: 'Inverse cosine',
+  arctan: 'Inverse tangent',
+  atan2: 'Angle from Cartesian coordinates',
+  sec: 'Secant',
+  csc: 'Cosecant',
+  cot: 'Cotangent',
+  asec: 'Inverse secant',
+  acsc: 'Inverse cosecant',
+  acot: 'Inverse cotangent',
+  sinh: 'Hyperbolic sine',
+  cosh: 'Hyperbolic cosine',
+  tanh: 'Hyperbolic tangent',
+  asinh: 'Inverse hyperbolic sine',
+  acosh: 'Inverse hyperbolic cosine',
+  atanh: 'Inverse hyperbolic tangent',
   ln: 'Natural logarithm',
   log: 'Logarithm with an optional base',
+  log10: 'Base-10 logarithm',
+  log2: 'Base-2 logarithm',
+  log1p: 'Natural logarithm of one plus a value',
   exp: 'Exponential function',
+  expm1: 'Exponential function minus one',
+  hypot: 'Euclidean length of two or more values',
+  gcd: 'Greatest common divisor',
+  lcm: 'Least common multiple',
+  mod: 'Remainder after division',
+  factorial: 'Factorial',
+  comb: 'Number of combinations',
+  perm: 'Number of permutations',
+  nCr: 'Number of combinations',
+  nPr: 'Number of permutations',
   area: 'Rectangle area from width and height',
   squareArea: 'Square area from side length',
   triangleArea: 'Triangle area from base and height',
@@ -53,12 +90,18 @@ const FUNCTION_DETAILS: Readonly<Record<string, string>> = Object.freeze({
   cylinderVolume: 'Cylinder volume from radius and height',
 })
 
+function humanizeFunctionName(name: string): string {
+  return name
+    .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+    .replace(/^./, (character) => character.toUpperCase())
+}
+
 const STATIC_COMPLETIONS: readonly LanguageCompletion[] = Object.freeze([
   ...BUILTIN_FUNCTION_NAMES.map((name) => ({
     label: name,
     insertText: `${name}()`,
     kind: 'function' as const,
-    detail: FUNCTION_DETAILS[name] ?? 'Built-in function',
+    detail: FUNCTION_DETAILS[name] ?? `${humanizeFunctionName(name)} helper`,
   })),
   ...CONSTANT_NAMES.map((name) => ({
     label: name,

@@ -219,20 +219,25 @@ class Parser {
   }
 
   private parseMultiplicative(): Expression {
+    let expression = this.parseImplicitProduct()
+    while (true) {
+      const token = this.current()
+      if (token.value !== '*' && token.value !== '/' && token.value !== '%') break
+      const operator = this.advance().value as '*' | '/' | '%'
+      expression = {
+        type: 'binary',
+        operator,
+        left: expression,
+        right: this.parseImplicitProduct(),
+      }
+    }
+    return expression
+  }
+
+  private parseImplicitProduct(): Expression {
     let expression = this.parseUnary()
     while (true) {
       const token = this.current()
-      if (token.value === '*' || token.value === '/' || token.value === '%') {
-        const operator = this.advance().value as '*' | '/' | '%'
-        expression = {
-          type: 'binary',
-          operator,
-          left: expression,
-          right: this.parseUnary(),
-        }
-        continue
-      }
-
       if (this.startsPrimary(token) && token.value.toLowerCase() !== 'to') {
         expression = {
           type: 'binary',

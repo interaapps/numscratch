@@ -78,6 +78,90 @@ Supported categories include length, area, volume, mass, time, speed, data and d
 
 Temperature values support `C`, `F`, `K`, `°C`, and `°F`. Trigonometric functions accept both angle units and unitless radians.
 
+## Scientific functions
+
+The built-in scientific calculator functions also work with lists where a unary operation makes sense.
+
+| Category | Functions |
+| --- | --- |
+| Powers and roots | `sqrt`, `cbrt`, `root`, `square`, `cube`, `pow`, `pow2`, `pow10`, `exp2`, `inv` |
+| Trigonometry | `sin`, `cos`, `tan`, `sec`, `csc`, `cot`, inverse variants, `atan2`, `sinc`, `versin`, `coversin`, `haversin`, `exsec`, `excsc` |
+| Hyperbolic | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` |
+| Logarithms and exponentials | `ln`, `log`, `log10`, `log2`, `log1p`, `logBase`, `ilogb`, `exp`, `expm1` |
+| Rounding and ranges | `round`, `floor`, `ceil`, `trunc`, `roundTo`, `floorTo`, `ceilTo`, `significant`, `precision`, `abs`, `sign`, `min`, `max`, `clamp` |
+| Number theory and combinatorics | `gcd`, `lcm`, `mod`, `modPositive`, prime helpers, divisor helpers, `totient`, `mobius`, `factorial`, `comb`/`nCr`, `perm`/`nPr` |
+| Geometry and vectors | `hypot` and the geometry helpers below |
+
+Angles without a unit are interpreted as radians. Explicit units make calculator expressions unambiguous:
+
+```text
+sin(90 deg)             # 1
+atan2(1, 1) to deg      # 45 deg
+root(81, 4)             # 3
+hypot(3 m, 4 m)         # 5 m
+comb(52, 5)             # 2,598,960
+```
+
+## Statistics and random values
+
+Statistics consume lists. Population and sample variants are explicit:
+
+```text
+median([1, 3, 8, 10])
+variance([1, 2, 3])
+sampleStddev([1, 2, 3])
+percentile([10, 20, 30, 40], 75)
+correlation([1, 2, 3], [2, 4, 6])
+weightedMean([10, 20], [1, 3])
+```
+
+Available helpers include `median`, `mode`, population and sample variance/standard deviation, `range`, quartiles, IQR, percentiles, quantiles, z-scores, covariance, correlation, geometric/harmonic/weighted means, RMS, and median absolute deviation.
+
+`random`, `randomInt`, `randomFloat`, `choice`, `shuffle`, and `sample` use the platform random-number generator. An unchanged cached line retains its value; editing that line evaluates it again.
+
+## Fractions and complex numbers
+
+Fractions are reduced automatically and remain exact during basic fraction arithmetic:
+
+```text
+fraction(1, 2) + fraction(1, 3)  # 5/6
+decimalToFraction(0.125)         # 1/8
+mixedFraction(fraction(7, 3))    # [2, 1/3]
+```
+
+Complex values can be created in rectangular or polar form. Use `real`, `imag`, `conj`, `arg`, and `complexAbs` to inspect them:
+
+```text
+z = rect(3, 4)
+conj(z)                   # 3 - 4i
+complexAbs(z)             # 5
+arg(z) to deg
+```
+
+## Polynomials and numerical analysis
+
+Polynomial coefficients are ordered from the highest power to the constant term. Root solvers may return complex values:
+
+```text
+evaluatePolynomial([1, 0, -4], 3)
+quadratic(1, 0, -4)
+roots([1, 0, -4])
+```
+
+Numerical helpers accept a user-defined single-argument function:
+
+```text
+f(x) = x^2 - 4
+derivative(f, 3)
+integral(f, 0, 2)
+newton(f, 3)
+bisect(f, 0, 3)
+secant(f, 0, 3)
+limit(f, 2)
+```
+
+`integrate` aliases `integral`; `solve(function, guess)` aliases Newton's method, while `solve(coefficients)` aliases polynomial roots.
+
 ## Geometry helpers
 
 | Helper | Result |
@@ -86,8 +170,19 @@ Temperature values support `C`, `F`, `K`, `°C`, and `°F`. Trigonometric functi
 | `squareArea(side)` | Square area |
 | `triangleArea(base, height)` | Triangle area |
 | `circleArea(radius)` | Circle area |
+| `ellipseArea(a, b)` | Ellipse area |
+| `trapezoidArea(a, b, height)` | Trapezoid area |
+| `sectorArea(radius, angle)` | Circular sector area |
+| `polygonArea(points)` | Polygon area using `[x, y]` points |
 | `perimeter(width, height)` | Rectangle perimeter |
 | `circumference(radius)` | Circle circumference |
 | `volume(length, width, height)` | Cuboid volume |
 | `sphereVolume(radius)` | Sphere volume |
 | `cylinderVolume(radius, height)` | Cylinder volume |
+| `coneVolume(radius, height)` | Cone volume |
+| `pyramidVolume(baseArea, height)` | Pyramid volume |
+| `prismVolume(baseArea, length)` | Prism volume |
+
+Vectors are lists and matrices are nested lists. Helpers include distances, midpoint and coordinate conversions; `dot`, `cross`, `magnitude`, `normalize`, `angleBetween`, and `projection`; and `det`, `transpose`, `inverseMatrix`, `trace`, `rank`, `identity`, and matrix arithmetic.
+
+The constants `tau`, `phi`, `sqrt2`, `sqrt1_2`, `ln2`, `ln10`, `log2e`, and `log10e` are available alongside `pi` and `e`.

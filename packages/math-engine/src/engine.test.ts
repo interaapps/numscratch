@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   analyzeFunctionGraph,
+  BUILTIN_FUNCTION_NAMES,
   getCompatibleConversionCompletions,
   getLanguageCompletions,
   MathDocument,
@@ -111,6 +112,24 @@ test('derives compound units dynamically', () => {
       '2,880 USD/year',
     ],
   )
+})
+
+test('binds adjacent quantities in a divisor before applying division', () => {
+  const results = evaluate([
+    '20 GB / 100 Mbps',
+    '20GB / 100Mbps',
+    '20 GB / (100 Mbps)',
+    '450 km / 4.5 h',
+    '230 V / 10 A',
+  ].join('\n'))
+
+  assert.deepEqual(results, [
+    '26 min 40 sec',
+    '26 min 40 sec',
+    '26 min 40 sec',
+    '100 km/h',
+    '23 Ω',
+  ])
 })
 
 test('supports data, temperature, pressure, angle, frequency, and energy units', () => {
@@ -260,6 +279,337 @@ test('supports user-defined and predefined functions', () => {
   assert.deepEqual(results, ['10', 'ƒ f(x)', '50', '12', '3', '10', '5'])
 })
 
+test('supports scientific calculator functions', () => {
+  const results = evaluate([
+    'cbrt(27)',
+    'root(81, 4)',
+    'square(5)',
+    'cube(3)',
+    'inv(4)',
+    'trunc(-3.8)',
+    'sign(-9m)',
+    'clamp(12, 0, 10)',
+    'sec(0)',
+    'csc(pi / 2)',
+    'cot(pi / 4)',
+    'asec(2) to deg',
+    'acsc(2) to deg',
+    'acot(1) to deg',
+    'sinh(0)',
+    'cosh(0)',
+    'tanh(0)',
+    'asinh(0)',
+    'acosh(1)',
+    'atanh(0)',
+    'atan2(1, 1) to deg',
+    'log10(1000)',
+    'log2(32)',
+    'log1p(0)',
+    'expm1(0)',
+    'hypot(3m, 4m)',
+    'gcd(-48, 18)',
+    'lcm(48, 18)',
+    'mod(17, 5)',
+    'factorial(6)',
+    'comb(5, 2)',
+    'perm(5, 2)',
+    'nCr(5, 2)',
+    'nPr(5, 2)',
+    'cbrt([1, 8, 27])',
+  ].join('\n'))
+
+  assert.deepEqual(results, [
+    '3',
+    '3',
+    '25',
+    '27',
+    '0.25',
+    '-3',
+    '-1',
+    '10',
+    '1',
+    '1',
+    '1',
+    '60 deg',
+    '30 deg',
+    '45 deg',
+    '0',
+    '1',
+    '0',
+    '0',
+    '0',
+    '0',
+    '45 deg',
+    '3',
+    '5',
+    '0',
+    '0',
+    '5 m',
+    '6',
+    '144',
+    '2',
+    '720',
+    '10',
+    '20',
+    '10',
+    '20',
+    '[1, 2, 3]',
+  ])
+})
+
+test('validates scientific function domains and dimensions', () => {
+  const results = evaluate([
+    'root(-16, 2)',
+    'root(16, 3m)',
+    'hypot(3m, 4s)',
+    'comb(4, 5)',
+  ].join('\n'))
+
+  assert.match(results[0]!, /undefined for negative real numbers/)
+  assert.match(results[1]!, /unitless integer/)
+  assert.equal(results[2], 'Incompatible dimensions')
+  assert.match(results[3]!, /Selection must be an integer/)
+})
+
+test('supports extended trigonometry, logarithms, and scalar utilities', () => {
+  const results = evaluate([
+    'pow2(5)',
+    'pow10(3)',
+    'exp2(5)',
+    'sinc(0)',
+    'versin(0)',
+    'coversin(pi / 2)',
+    'haversin(pi)',
+    'exsec(0)',
+    'logBase(81, 3)',
+    'ilogb(17)',
+    'modPositive(-3, 5)',
+    'roundTo(1.235, 2)',
+    'floorTo(1.239, 2)',
+    'ceilTo(1.231, 2)',
+    'significant(1234.56, 3)',
+    'precision(1.23456, 3)',
+    'clamp01(1.5)',
+    'wrap(370, 0, 360)',
+    'snap(13, 5)',
+    'degToRad(180)',
+    'radToDeg(pi)',
+    'gradToRad(200)',
+    'radToGrad(pi)',
+  ].join('\n'))
+
+  assert.deepEqual(results, [
+    '25', '1,000', '32', '1', '0', '0', '1', '0', '4', '4', '2',
+    '1.24', '1.23', '1.24', '1,230', '1.235', '1', '10', '15',
+    '3.1415926536 rad', '180', '3.1415926536 rad', '200',
+  ])
+})
+
+test('supports number theory and statistics helpers', () => {
+  const results = evaluate([
+    'isPrime(97)',
+    'nextPrime(97)',
+    'prevPrime(97)',
+    'primeFactors(360)',
+    'divisors(12)',
+    'numDivisors(12)',
+    'sumDivisors(12)',
+    'totient(12)',
+    'mobius(30)',
+    'isEven(12)',
+    'isOdd(13)',
+    'isMultiple(21, 7)',
+    'median([1, 8, 3, 4])',
+    'mode([1, 2, 2, 3, 3])',
+    'variance([1, 2, 3])',
+    'sampleVariance([1, 2, 3])',
+    'stddev([2, 2, 2])',
+    'range(1, 6, 2)',
+    'quartile([1, 2, 3, 4, 5], 2)',
+    'iqr([1, 2, 3, 4, 5])',
+    'percentile([1, 2, 3, 4, 5], 75)',
+    'zscore([1, 2, 3], 2)',
+    'covariance([1, 2, 3], [2, 4, 6])',
+    'correlation([1, 2, 3], [2, 4, 6])',
+    'geometricMean([1, 4, 16])',
+    'harmonicMean([1, 2, 4])',
+    'weightedMean([10, 20], [1, 3])',
+    'rms([3, 4])',
+    'mad([1, 2, 100])',
+  ].join('\n'))
+
+  assert.deepEqual(results, [
+    '1', '101', '89', '[2, 2, 2, 3, 3, 5]', '[1, 2, 3, 4, 6, 12]',
+    '6', '28', '4', '-1', '1', '1', '1', '3.5', '[2, 3]',
+    '0.6666666667', '1', '0', '[1, 3, 5]', '3', '2', '4', '0',
+    '1.3333333333', '1', '4', '1.7142857143', '17.5', '3.5355339059', '1',
+  ])
+})
+
+test('supports fractions and complex numbers', () => {
+  const results = evaluate([
+    'fraction(6, 8)',
+    'fraction(1, 2) + fraction(1, 3)',
+    'decimalToFraction(0.125)',
+    'numerator(fraction(6, 8))',
+    'denominator(fraction(6, 8))',
+    'mixedFraction(fraction(7, 3))',
+    'rect(3, 4)',
+    'real(rect(3, 4))',
+    'imag(rect(3, 4))',
+    'conj(rect(3, 4))',
+    'arg(rect(0, 1)) to deg',
+    'complexAbs(rect(3, 4))',
+    'polar(2, 0)',
+  ].join('\n'))
+
+  assert.deepEqual(results, [
+    '3/4', '5/6', '1/8', '3', '4', '[2, 1/3]', '3 + 4i',
+    '3', '4', '3 - 4i', '90 deg', '5', '2',
+  ])
+})
+
+test('supports polynomial and numerical analysis helpers', () => {
+  const results = evaluate([
+    'f(x) = x^2 - 4',
+    'evaluatePolynomial([1, 0, -4], 3)',
+    'quadratic(1, 0, -4)',
+    'roots([1, 0, -4])',
+    'derivative(f, 3)',
+    'integral(f, 0, 2)',
+    'limit(f, 2)',
+    'newton(f, 3)',
+    'bisect(f, 0, 3)',
+    'secant(f, 0, 3)',
+    'solve(f, 3)',
+    'diff([1, 4, 9, 16])',
+    'interpolate([0, 10], [0, 100], 2.5)',
+  ].join('\n'))
+
+  assert.equal(results[0], 'ƒ f(x)')
+  assert.equal(results[1], '5')
+  assert.equal(results[2], '[-2, 2]')
+  assert.equal(results[3], '[-2, 2]')
+  assert.match(results[4]!, /^6(?:\.0+)?$/)
+  assert.match(results[5]!, /^-5\.333333/)
+  assert.equal(results[6], '0')
+  assert.match(results[7]!, /^2(?:\.0+)?$/)
+  assert.match(results[8]!, /^2(?:\.0+)?$/)
+  assert.match(results[9]!, /^2(?:\.0+)?$/)
+  assert.match(results[10]!, /^2(?:\.0+)?$/)
+  assert.equal(results[11], '[3, 5, 7]')
+  assert.equal(results[12], '25')
+})
+
+test('supports extended geometry, vectors, and matrices', () => {
+  const results = evaluate([
+    'rectangleArea(3m, 4m)',
+    'ellipseArea(2m, 3m)',
+    'trapezoidArea(2m, 4m, 3m)',
+    'sectorArea(2m, 90deg)',
+    'polygonArea([[0m, 0m], [4m, 0m], [4m, 3m]])',
+    'cubeVolume(3m)',
+    'coneVolume(2m, 3m)',
+    'pyramidVolume(12m^2, 3m)',
+    'prismVolume(12m^2, 3m)',
+    'distance2D([0m, 0m], [3m, 4m])',
+    'midpoint([0, 2], [4, 6])',
+    'dot([1, 2, 3], [4, 5, 6])',
+    'cross([1, 0, 0], [0, 1, 0])',
+    'magnitude([3, 4])',
+    'normalize([3, 4])',
+    'angleBetween([1, 0], [0, 1]) to deg',
+    'projection([2, 2], [1, 0])',
+    'det([[1, 2], [3, 4]])',
+    'transpose([[1, 2], [3, 4]])',
+    'trace([[1, 2], [3, 4]])',
+    'rank([[1, 2], [2, 4]])',
+    'identity(2)',
+    'multiplyMatrix([[1, 2]], [[3], [4]])',
+    'addMatrix([[1, 2]], [[3, 4]])',
+    'inverseMatrix([[1, 0], [0, 2]])',
+  ].join('\n'))
+
+  assert.equal(results[0], '12 m²')
+  assert.match(results[1]!, /^18\.849555/)
+  assert.equal(results[2], '9 m²')
+  assert.match(results[3]!, /^3\.141592/)
+  assert.equal(results[4], '6 m²')
+  assert.equal(results[5], '27 m³')
+  assert.match(results[6]!, /^12\.56637/)
+  assert.equal(results[7], '12 m³')
+  assert.equal(results[8], '36 m³')
+  assert.equal(results[9], '5 m')
+  assert.equal(results[10], '[2, 4]')
+  assert.equal(results[11], '32')
+  assert.equal(results[12], '[0, 0, 1]')
+  assert.equal(results[13], '5')
+  assert.equal(results[14], '[0.6, 0.8]')
+  assert.equal(results[15], '90 deg')
+  assert.equal(results[16], '[2, 0]')
+  assert.equal(results[17], '-2')
+  assert.equal(results[18], '[[1, 3], [2, 4]]')
+  assert.equal(results[19], '5')
+  assert.equal(results[20], '1')
+  assert.equal(results[21], '[[1, 0], [0, 1]]')
+  assert.equal(results[22], '[[11]]')
+  assert.equal(results[23], '[[4, 6]]')
+  assert.equal(results[24], '[[1, 0], [0, 0.5]]')
+})
+
+test('supports comparisons, bit operations, and random collection helpers', () => {
+  const results = evaluate([
+    'equals(2, 2)',
+    'approxEquals(0.1 + 0.2, 0.3)',
+    'compare(2, 3)',
+    'between(2, 1, 3)',
+    'and(6, 3)',
+    'or(4, 1)',
+    'xor(7, 3)',
+    'not(0)',
+    'leftShift(1, 3)',
+    'rightShift(8, 2)',
+    'unsignedRightShift(-1, 31)',
+    'bitCount(15)',
+    'leadingZeros(1)',
+    'trailingZeros(8)',
+    'repeat(7, 3)',
+    'count(shuffle([1, 2, 3]))',
+    'count(sample([1, 2, 3], 2))',
+  ].join('\n'))
+
+  assert.deepEqual(results, [
+    '1', '1', '-1', '1', '2', '5', '4', '-1', '8', '2', '1',
+    '4', '31', '3', '[7, 7, 7]', '3', '2',
+  ])
+})
+
+test('dispatches every advertised built-in function', () => {
+  for (const name of BUILTIN_FUNCTION_NAMES) {
+    const [result] = evaluate(`${name}()`)
+    assert.doesNotMatch(result!, /^Unknown function:/, `${name} is advertised but not implemented`)
+  }
+})
+
+test('exposes the extended mathematical constants', () => {
+  const results = evaluate([
+    'approxEquals(tau, 2 * pi)',
+    'approxEquals(phi, (1 + sqrt(5)) / 2)',
+    'approxEquals(sqrt2, sqrt(2))',
+    'approxEquals(sqrt1_2, 1 / sqrt(2))',
+    'approxEquals(ln2, ln(2))',
+    'approxEquals(ln10, ln(10))',
+    'approxEquals(log2e, log2(e))',
+    'approxEquals(log10e, log10(e))',
+  ].join('\n'))
+
+  assert.deepEqual(results, Array.from({ length: 8 }, () => '1'))
+  const completions = new Set(getLanguageCompletions().map((completion) => completion.label))
+  for (const name of ['tau', 'phi', 'sqrt2', 'sqrt1_2', 'ln2', 'ln10', 'log2e', 'log10e']) {
+    assert.ok(completions.has(name), `${name} must be available in autocomplete`)
+  }
+})
+
 test('evaluates user-defined functions for graph sampling', () => {
   const document = new MathDocument(['factor = 3', 'f(x) = factor * x^2'].join('\n'))
   const firstResult = document.evaluateFunction('f', [-2])
@@ -316,6 +666,8 @@ test('exposes semantic highlighting tokens and language completions', () => {
     'currency:USD',
   ])
   assert.ok(getLanguageCompletions().some((completion) => completion.label === 'sqrt'))
+  assert.ok(getLanguageCompletions().some((completion) => completion.label === 'sinh'))
+  assert.ok(getLanguageCompletions().some((completion) => completion.label === 'comb'))
   assert.ok(getLanguageCompletions().some((completion) => completion.label === 'km/h'))
 })
 

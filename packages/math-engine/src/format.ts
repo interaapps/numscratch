@@ -112,6 +112,16 @@ export function formatValue(value: RuntimeValue): string {
     }
     case 'function':
       return `ƒ ${value.name}(${value.parameters.join(', ')})`
+    case 'fraction':
+      return value.denominator === 1
+        ? formatNumber(value.numerator)
+        : `${formatNumber(value.numerator)}/${formatNumber(value.denominator)}`
+    case 'complex': {
+      if (value.imaginary === 0) return formatNumber(value.real)
+      if (value.real === 0) return `${formatNumber(value.imaginary)}i`
+      const sign = value.imaginary < 0 ? '-' : '+'
+      return `${formatNumber(value.real)} ${sign} ${formatNumber(Math.abs(value.imaginary))}i`
+    }
     case 'list':
       return `[${value.items.map(formatValue).join(', ')}]`
     case 'object':

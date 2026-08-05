@@ -1,5 +1,10 @@
 export { MathDocument } from './document.ts'
-export { EvaluationError, evaluateExpression } from './evaluator.ts'
+export {
+  BUILTIN_FUNCTION_NAMES,
+  CONSTANT_NAMES,
+  EvaluationError,
+  evaluateExpression,
+} from './evaluator.ts'
 export { formatNumber, formatValue } from './format.ts'
 export { analyzeFunctionGraph } from './function-analysis.ts'
 export {
@@ -19,6 +24,8 @@ export type {
   EvaluationStats,
   LineResult,
   RuntimeValue,
+  ComplexValue,
+  FractionValue,
   HighlightToken,
   HighlightTokenKind,
   LanguageCompletion,

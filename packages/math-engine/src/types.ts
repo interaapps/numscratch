@@ -44,6 +44,18 @@ export interface FunctionValue {
   parameters: string[]
 }
 
+export interface FractionValue {
+  kind: 'fraction'
+  numerator: number
+  denominator: number
+}
+
+export interface ComplexValue {
+  kind: 'complex'
+  real: number
+  imaginary: number
+}
+
 export interface ListValue {
   kind: 'list'
   items: RuntimeValue[]
@@ -59,6 +71,8 @@ export type RuntimeValue =
   | CurrencyValue
   | DateValue
   | FunctionValue
+  | FractionValue
+  | ComplexValue
   | ListValue
   | ObjectValue
 
