@@ -347,6 +347,38 @@ test('supports percentages without replacing modulo arithmetic', () => {
   })
 })
 
+test('preserves currencies and units in rounding helpers', () => {
+  assert.deepEqual(evaluate([
+    'round(10€)',
+    'round(10.6 EUR)',
+    'round(10.567 USD, 2)',
+    'floor(10.9 GBP)',
+    'ceil(10.1m)',
+    'trunc(-10.9kg)',
+    'abs(-10.5 EUR)',
+    'sign(-10 EUR)',
+    'roundTo(10.567 EUR, 2)',
+    'floorTo(10.567m, 2)',
+    'ceilTo(10.561kg, 2)',
+    'significant(1234.56m, 3)',
+    'precision(1.23456kg, 3)',
+  ].join('\n')), [
+    '10 EUR',
+    '11 EUR',
+    '10.57 USD',
+    '10 GBP',
+    '11 m',
+    '-10 kg',
+    '10.5 EUR',
+    '-1',
+    '10.57 EUR',
+    '10.56 m',
+    '10.57 kg',
+    '1,230 m',
+    '1.235 kg',
+  ])
+})
+
 test('allows unit words as variables while keeping adjacent unit syntax', () => {
   assert.deepEqual(evaluate([
     'hours = 7',

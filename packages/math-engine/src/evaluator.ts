@@ -766,6 +766,16 @@ function roundQuantity(value: QuantityValue, operation: (value: number) => numbe
   )
 }
 
+function transformDisplayedNumber(
+  value: RuntimeValue,
+  operation: (value: number) => number,
+): RuntimeValue {
+  if (value.kind === 'quantity') return roundQuantity(value, operation)
+  if (value.kind === 'currency') return { ...value, amount: operation(value.amount) }
+  if (value.kind === 'fraction') return scalar(operation(value.numerator / value.denominator))
+  throw new EvaluationError('Expected a number')
+}
+
 function assertArgumentCount(name: string, args: RuntimeValue[], minimum: number, maximum = minimum): void {
   if (args.length < minimum || args.length > maximum) {
     const expectation = minimum === maximum ? `${minimum}` : `${minimum} to ${maximum}`
@@ -1471,13 +1481,15 @@ function callBuiltin(
       callBuiltin(name, [item, ...args.slice(1)], rates)!,
     )
     if (mapped) return mapped
-    const value = expectQuantity(args[0]!)
     const precision = args[1] ? expectScalar(args[1], 'Precision must be unitless') : 0
     if (!Number.isInteger(precision) || Math.abs(precision) > 15) {
       throw new EvaluationError('Precision must be an integer from -15 to 15')
     }
     const multiplier = 10 ** precision
-    return roundQuantity(value, (number) => Math.round(number * multiplier) / multiplier)
+    return transformDisplayedNumber(
+      args[0]!,
+      (number) => Math.round(number * multiplier) / multiplier,
+    )
   }
 
   if (['floor', 'ceil', 'trunc', 'abs', 'sign'].includes(normalized)) {
@@ -1492,6 +1504,16 @@ function callBuiltin(
     if (args[0]!.kind === 'complex') {
       if (normalized === 'abs') return scalar(Math.hypot(args[0]!.real, args[0]!.imaginary))
       throw new EvaluationError(`${name} does not support complex values`)
+    }
+    if (args[0]!.kind === 'currency') {
+      if (normalized === 'abs') return { ...args[0]!, amount: Math.abs(args[0]!.amount) }
+      if (normalized === 'sign') return scalar(Math.sign(args[0]!.amount))
+      const operation = normalized === 'floor'
+        ? Math.floor
+        : normalized === 'ceil'
+          ? Math.ceil
+          : Math.trunc
+      return transformDisplayedNumber(args[0]!, operation)
     }
     const value = expectQuantity(args[0]!)
     if (normalized === 'abs') return { ...value, value: Math.abs(value.value) }
@@ -2071,19 +2093,18 @@ function callBuiltin(
 
   if (['roundto', 'floorto', 'ceilto', 'significant', 'precision'].includes(normalized)) {
     assertArgumentCount(name, args, 2)
-    const value = expectScalar(args[0]!)
     if (normalized === 'significant') {
       const digits = expectInteger('Significant digits', args[1]!, 1, 15)
-      return scalar(Number(value.toPrecision(digits)))
+      return transformDisplayedNumber(args[0]!, (value) => Number(value.toPrecision(digits)))
     }
     if (normalized === 'precision') {
       const digits = expectInteger('Precision', args[1]!, 0, 15)
-      return scalar(Number(value.toFixed(digits)))
+      return transformDisplayedNumber(args[0]!, (value) => Number(value.toFixed(digits)))
     }
     const digits = expectInteger('Decimal places', args[1]!, -15, 15)
     const factor = 10 ** digits
     const operation = normalized === 'roundto' ? Math.round : normalized === 'floorto' ? Math.floor : Math.ceil
-    return scalar(operation(value * factor) / factor)
+    return transformDisplayedNumber(args[0]!, (value) => operation(value * factor) / factor)
   }
 
   if (['equals', 'approxequals', 'compare', 'between'].includes(normalized)) {
