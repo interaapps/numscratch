@@ -1,3 +1,5 @@
+import { calendarDay, convertClock, shiftCalendar, workdays } from './calendar.ts'
+import { financeFactor, regression } from './calculations.ts'
 import {
   addDimensions,
   createDimension,
@@ -58,6 +60,10 @@ const CONSTANTS: Readonly<Record<string, number>> = Object.freeze({
 })
 
 export const BUILTIN_FUNCTION_NAMES: readonly string[] = Object.freeze([
+  'input', 'slider', 'pie', 'bar', 'line',
+  'percentOf', 'asPercent', 'percentChange',
+  'simpleInterest', 'compoundInterest', 'presentValue', 'pmt',
+  'workdays', 'filter', 'sequence', 'rgb', 'linearRegression',
   'sqrt',
   'cbrt',
   'root',
@@ -417,10 +423,8 @@ function addDuration(dateValue: DateValue, duration: QuantityValue, direction: 1
   const date = new Date(dateValue.timestamp)
   const display = duration.displayUnit
   const amount = display ? duration.value / display.factor : undefined
-  if (display?.symbol === 'month' && amount !== undefined && Number.isInteger(amount)) {
-    date.setMonth(date.getMonth() + direction * amount)
-  } else if (display?.symbol === 'year' && amount !== undefined && Number.isInteger(amount)) {
-    date.setFullYear(date.getFullYear() + direction * amount)
+  if (display && ['day', 'week', 'month', 'year'].includes(display.symbol) && amount !== undefined && Number.isInteger(amount)) {
+    shiftCalendar(date, display.symbol, direction * amount)
   } else {
     date.setTime(date.getTime() + direction * duration.value * 1_000)
   }
@@ -470,7 +474,7 @@ function mapCollectionBinary(
   if (left.kind === 'object' && right.kind === 'object') {
     const leftKeys = Object.keys(left.entries)
     const rightKeys = Object.keys(right.entries)
-    if (leftKeys.length !== rightKeys.length || leftKeys.some((key) => !(key in right.entries))) {
+    if (leftKeys.length !== rightKeys.length || leftKeys.some((key) => !Object.hasOwn(right.entries, key))) {
       throw new EvaluationError('Objects must have matching properties')
     }
     return {
@@ -556,7 +560,7 @@ function add(
     return { ...left, amount: left.amount + converted.amount }
   }
   if (left.kind === 'currency' && right.kind === 'quantity') {
-    return { ...left, amount: left.amount + expectScalar(right) }
+    return { ...left, amount: left.amount + (isPercent(right) ? left.amount * right.value : expectScalar(right)) }
   }
   if (right.kind === 'currency' && left.kind === 'quantity') {
     return { ...right, amount: expectScalar(left) + right.amount }
@@ -599,7 +603,10 @@ function subtract(
   if (left.kind === 'date' && right.kind === 'quantity') return addDuration(left, right, -1)
   if (left.kind === 'date' && right.kind === 'date') {
     const day = getUnit('day')!
-    return quantity((left.timestamp - right.timestamp) / 1_000, createDimension({ time: 1 }), {
+    const seconds = left.precision === 'date' && right.precision === 'date'
+      ? (calendarDay(left.timestamp) - calendarDay(right.timestamp)) * 86_400
+      : (left.timestamp - right.timestamp) / 1_000
+    return quantity(seconds, createDimension({ time: 1 }), {
       symbol: day.symbol,
       factor: day.factor,
     })
@@ -609,7 +616,7 @@ function subtract(
     return { ...left, amount: left.amount - converted.amount }
   }
   if (left.kind === 'currency' && right.kind === 'quantity') {
-    return { ...left, amount: left.amount - expectScalar(right) }
+    return { ...left, amount: left.amount - (isPercent(right) ? left.amount * right.value : expectScalar(right)) }
   }
   if (right.kind === 'currency' && left.kind === 'quantity') {
     return { ...right, amount: expectScalar(left) - right.amount }
@@ -1137,6 +1144,75 @@ function callBuiltin(
 ): RuntimeValue | undefined {
   const normalized = name.toLowerCase()
   if (!BUILTIN_NAMES.has(normalized)) return undefined
+
+  if (normalized === 'filter') throw new EvaluationError('filter expects a list and a predicate')
+  if (normalized === 'input') {
+    assertArgumentCount(name, args, 1)
+    const value = args[0]!
+    if (value.kind !== 'currency' && value.kind !== 'quantity') throw new EvaluationError('Expected a numeric input')
+    return value
+  }
+  if (normalized === 'slider') {
+    assertArgumentCount(name, args, 3, 4)
+    const [min, max, initial, step] = args.map(value => expectScalar(value))
+    if (![min, max, initial].every(Number.isFinite) || min! >= max! || initial! < min! || initial! > max! ||
+        (step !== undefined && (!Number.isFinite(step) || step <= 0))) {
+      throw new EvaluationError('Use slider(min, max, value[, positive step]) within bounds')
+    }
+    return args[2]!
+  }
+  if (['bar', 'pie', 'line'].includes(normalized)) {
+    assertArgumentCount(name, args, 1)
+    if (!collectionItems(args[0]!)?.length) throw new EvaluationError('Expected a non-empty list or object')
+    return args[0]!
+  }
+  if (normalized === 'percentof') {
+    assertArgumentCount(name, args, 2)
+    const rate = expectScalar(args[0]!)
+    const explicit = args[0]!.kind === 'quantity' && isPercent(args[0]!)
+    return multiply(scalar(explicit ? rate : rate / 100), args[1]!, rates)
+  }
+  if (normalized === 'aspercent' || normalized === 'percentchange') {
+    assertArgumentCount(name, args, 2)
+    const change = normalized === 'percentchange'
+    const ratio = expectScalar(divide(args[change ? 1 : 0]!, args[change ? 0 : 1]!, rates))
+    return quantity(change ? ratio - 1 : ratio, createDimension(), { symbol: '%', factor: 0.01 })
+  }
+  if (['simpleinterest', 'compoundinterest', 'presentvalue', 'pmt'].includes(normalized)) {
+    assertArgumentCount(name, args, 3, normalized === 'simpleinterest' ? 3 : 4)
+    const loan = normalized === 'pmt'
+    const principal = args[loan ? 2 : 0]!
+    if (principal.kind !== 'currency') expectScalar(principal)
+    const frequency = args[3] ? expectInteger('Periods per year', args[3], 1) : loan ? 12 : 1
+    const factor = financeFactor(normalized, expectScalar(args[loan ? 0 : 1]!), expectScalar(args[loan ? 1 : 2]!), frequency)
+    if (!Number.isFinite(factor)) throw new EvaluationError('Financial result out of range')
+    return multiply(principal, scalar(factor), rates)
+  }
+  if (normalized === 'workdays') {
+    assertArgumentCount(name, args, 2, 3)
+    return scalar(workdays(args[0]!, args[1]!, args[2] ? expectList(args[2]) : []))
+  }
+  if (normalized === 'rgb') {
+    assertArgumentCount(name, args, 3)
+    const channel = (i: number) => expectInteger('RGB channel', args[i]!, 0, 255)
+    return { kind: 'color', channels: [channel(0), channel(1), channel(2)], format: 'rgb' }
+  }
+  if (normalized === 'linearregression') {
+    assertArgumentCount(name, args, 2)
+    const fit = regression(expectNumericList(args[0]!), expectNumericList(args[1]!))
+    return { kind: 'object', entries: { slope: scalar(fit.slope), intercept: scalar(fit.intercept), r2: scalar(fit.r2) } }
+  }
+  if (normalized === 'sequence') {
+    assertArgumentCount(name, args, 2, 3)
+    const start = expectScalar(args[0]!)
+    const end = expectScalar(args[1]!)
+    const step = args[2] ? expectScalar(args[2]) : end >= start ? 1 : -1
+    const length = Math.floor((end - start) / step + 1e-12) + 1
+    if (![start, end, step, length].every(Number.isFinite) || length < 1 || length > 10000) {
+      throw new EvaluationError('Use a step toward the end and at most 10,000 values')
+    }
+    return numericList(Array.from({ length }, (_, i) => start + i * step))
+  }
 
   if (['count', 'first', 'last', 'values'].includes(normalized)) {
     assertArgumentCount(name, args, 1)
@@ -2201,9 +2277,13 @@ function callBuiltin(
   return undefined
 }
 
-function targetContext(): EvaluationContext {
+function targetContext(context: EvaluationContext): EvaluationContext {
   return {
-    resolve: () => undefined,
+    resolve: (name) => {
+      if (getUnit(name) || isCurrencyCode(name)) return undefined
+      const unit = context.resolve(name)
+      return unit?.kind === 'quantity' && unit.isUnitLiteral ? unit : undefined
+    },
     call: () => undefined,
     previous: () => undefined,
   }
@@ -2254,6 +2334,13 @@ export function evaluateExpression(
   const now = options.now ?? (() => new Date())
 
   switch (expression.type) {
+    case 'clock': return convertClock(expression.source, now())
+    case 'color': {
+      const hex = expression.hex.length === 3 ? expression.hex.replace(/./g, '$&$&') : expression.hex
+      const channel = (i: number) => Number.parseInt(hex.slice(i, i + 2), 16)
+      return { kind: 'color', channels: [channel(0), channel(2), channel(4)], format: 'hex' }
+    }
+    case 'lambda': throw new EvaluationError('Use a lambda inside map or filter')
     case 'number':
       return scalar(expression.value)
     case 'date':
@@ -2273,11 +2360,11 @@ export function evaluateExpression(
       if (resolved) return resolved
 
       const normalized = expression.name.toLowerCase()
-      const constant = CONSTANTS[normalized]
+      const constant = Object.hasOwn(CONSTANTS, normalized) ? CONSTANTS[normalized] : undefined
       if (constant !== undefined) return scalar(constant)
 
       if (normalized === 'today' || normalized === 'tomorrow' || normalized === 'yesterday') {
-        const date = now()
+        const date = new Date(now().getTime())
         date.setHours(0, 0, 0, 0)
         if (normalized === 'tomorrow') date.setDate(date.getDate() + 1)
         if (normalized === 'yesterday') date.setDate(date.getDate() - 1)
@@ -2313,7 +2400,7 @@ export function evaluateExpression(
       const object = evaluateExpression(expression.object, context, options)
       if (object.kind !== 'object') throw new EvaluationError('Property access requires an object')
       const value = object.entries[expression.property]
-      if (!value) throw new EvaluationError(`Unknown property: ${expression.property}`)
+      if (!Object.hasOwn(object.entries, expression.property) || !value) throw new EvaluationError(`Unknown property: ${expression.property}`)
       return value
     }
     case 'binary': {
@@ -2335,7 +2422,43 @@ export function evaluateExpression(
       }
     }
     case 'call': {
+      const name = expression.name.toLowerCase()
+      if ((name === 'map' || name === 'filter') && expression.arguments.length === 2) {
+        const items = expectList(evaluateExpression(expression.arguments[0]!, context, options))
+        const callback = expression.arguments[1]!
+        if (callback.type !== 'lambda' && callback.type !== 'identifier') throw new EvaluationError('Expected a function or lambda')
+        const apply = (item: RuntimeValue): RuntimeValue => {
+          if (callback.type === 'lambda') {
+            return evaluateExpression(callback.body, {
+              ...context,
+              resolve: key => key === callback.parameter ? item : context.resolve(key),
+            }, options)
+          }
+          const result = callBuiltin(callback.name, [item], rates, context) ?? context.call(callback.name, [item])
+          if (!result) throw new EvaluationError('Unknown function: ' + callback.name)
+          return result
+        }
+        if (name === 'filter') {
+          return { kind: 'list', items: items.filter(item => expectScalar(apply(item)) !== 0) }
+        }
+        // Stop nested ranges from allocating an unbounded result in a shared calculator.
+        let remaining = 100_000
+        const accountFor = (value: RuntimeValue): void => {
+          if (--remaining < 0) throw new EvaluationError('map is limited to 100,000 result values')
+          if (value.kind === 'list') value.items.forEach(accountFor)
+          if (value.kind === 'object') Object.values(value.entries).forEach(accountFor)
+        }
+        return { kind: 'list', items: items.map(item => {
+          const value = apply(item)
+          accountFor(value)
+          return value
+        }) }
+      }
       const args = expression.arguments.map((argument) => evaluateExpression(argument, context, options))
+      if (['>', '>=', '<', '<=', '==', '!='].includes(name)) {
+        const diff = compareValues(args[0]!, args[1]!, rates)
+        return booleanValue(({ '>': diff > 0, '>=': diff >= 0, '<': diff < 0, '<=': diff <= 0, '==': diff === 0, '!=': diff !== 0 })[name]!)
+      }
       const builtin = callBuiltin(expression.name, args, rates, context)
       if (builtin) return builtin
       const result = context.call(expression.name, args)
@@ -2344,7 +2467,12 @@ export function evaluateExpression(
     }
     case 'conversion': {
       const value = evaluateExpression(expression.value, context, options)
-      const target = evaluateExpression(expression.target, targetContext(), options)
+      if (value.kind === 'color' && expression.target.type === 'identifier') {
+        const format = expression.target.name.toLowerCase()
+        if (format === 'rgb' || format === 'hex' || format === 'hsl') return { ...value, format }
+        throw new EvaluationError('Use rgb, hex or hsl')
+      }
+      const target = evaluateExpression(expression.target, targetContext(context), options)
       return convertToTarget(value, target, rates)
     }
   }

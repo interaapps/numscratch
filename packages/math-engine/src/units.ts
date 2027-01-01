@@ -430,20 +430,28 @@ export function quantityFromUnit(name: string): QuantityValue | undefined {
   }
 }
 
+// Custom base dimensions are local to the value, never registered globally.
+function dimensionKeys(left: Dimension, right: Dimension): readonly DimensionKey[] {
+  const keys = Object.keys(left) as DimensionKey[]
+  const otherKeys = Object.keys(right) as DimensionKey[]
+  if (keys.length === DIMENSION_KEYS.length && otherKeys.length === DIMENSION_KEYS.length) return DIMENSION_KEYS
+  return [...new Set([...keys, ...otherKeys])]
+}
+
 export function addDimensions(left: Dimension, right: Dimension): Dimension {
-  return Object.fromEntries(DIMENSION_KEYS.map((key) => [key, left[key] + right[key]])) as Dimension
+  return Object.fromEntries(dimensionKeys(left, right).map(key => [key, (left[key] ?? 0) + (right[key] ?? 0)])) as Dimension
 }
 
 export function subtractDimensions(left: Dimension, right: Dimension): Dimension {
-  return Object.fromEntries(DIMENSION_KEYS.map((key) => [key, left[key] - right[key]])) as Dimension
+  return Object.fromEntries(dimensionKeys(left, right).map(key => [key, (left[key] ?? 0) - (right[key] ?? 0)])) as Dimension
 }
 
 export function scaleDimension(dimension: Dimension, exponent: number): Dimension {
-  return Object.fromEntries(DIMENSION_KEYS.map((key) => [key, dimension[key] * exponent])) as Dimension
+  return Object.fromEntries(Object.entries(dimension).map(([key, power]) => [key, power * exponent])) as Dimension
 }
 
 export function dimensionsEqual(left: Dimension, right: Dimension): boolean {
-  return DIMENSION_KEYS.every((key) => left[key] === right[key])
+  return dimensionKeys(left, right).every(key => (left[key] ?? 0) === (right[key] ?? 0))
 }
 
 export function isDimensionless(dimension: Dimension): boolean {

@@ -2,7 +2,7 @@ import { CURRENCY_SYMBOLS, getUnit } from './units.ts'
 import { basedNumberKind, parseNumberLiteral, readBasedNumberLiteral } from './numeric-literals.ts'
 import type { Expression, ParsedLine, Statement } from './types.ts'
 
-type TokenKind = 'number' | 'date' | 'identifier' | 'operator' | 'eof'
+type TokenKind = 'clock' | 'color' | 'number' | 'date' | 'identifier' | 'operator' | 'eof'
 
 interface Token {
   kind: TokenKind
@@ -32,7 +32,27 @@ function tokenize(source: string): Token[] {
       continue
     }
 
-    if (rest.startsWith('#')) break
+    const color = rest.match(/^#([a-f\d]{6}|[a-f\d]{3})(?![\w])(?=\s+to\s+(?:rgb|hsl|hex)\b)/i)
+    if (color || (rest.startsWith('#') && tokens.at(-1)?.value === '=' && /^#(?:[a-f\d]{6}|[a-f\d]{3})\s*$/i.test(rest))) {
+      const value = color?.[0] ?? rest.trim()
+      tokens.push({ kind: 'color', value, position: cursor })
+      cursor += value.length
+      continue
+    }
+    if (rest.startsWith('#') || /^\?\s*(?:#.*)?$/.test(rest)) break
+
+    const clock = rest.match(/^(?:\d{4}-\d\d-\d\d[T ])?\d{1,2}:\d\d\s+[\w+/-]+\s+to\s+[\w+/-]+/i)
+    if (clock) {
+      tokens.push({ kind: 'clock', value: clock[0], position: cursor })
+      cursor += clock[0].length
+      continue
+    }
+    const pair = rest.match(/^(?:=>|\.\.|>=|<=|==|!=)/)
+    if (pair) {
+      tokens.push({ kind: 'operator', value: pair[0], position: cursor })
+      cursor += 2
+      continue
+    }
 
     const date = rest.match(
       /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?)?(?![\d:])/,
@@ -55,7 +75,7 @@ function tokenize(source: string): Token[] {
       throw new SyntaxErrorWithPosition(`Invalid ${invalidBasedNumber} literal`, cursor)
     }
 
-    const number = rest.match(/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/)
+    const number = rest.match(/^(?:\d+(?:\.(?!\.)\d*)?|\.\d+)(?:[eE][+-]?\d+)?/)
     if (number) {
       tokens.push({ kind: 'number', value: number[0], position: cursor })
       cursor += number[0].length
@@ -99,13 +119,13 @@ function tokenize(source: string): Token[] {
         previous?.value === ']' ||
         previous?.value === '!'
       const startsRightOperand = Boolean(following && /[\p{L}\p{N}_.([]/u.test(following))
-      if (followsValue && !startsRightOperand) {
+      if (followsValue && (!startsRightOperand || /^%\s*of\b/i.test(rest))) {
         tokens.push({ kind: 'identifier', value: 'percent', position: cursor })
         cursor += 1
         continue
       }
     }
-    if (character && '+-*/^%!=(),.[]{}'.includes(character)) {
+    if (character && '+-*/^%!=(),.[]{}<>'.includes(character)) {
       tokens.push({ kind: 'operator', value: character, position: cursor })
       cursor += 1
       continue
@@ -152,6 +172,8 @@ class Parser {
       return { kind: 'object-start', name }
     }
 
+    const unit = this.current().value === 'unit' && this.peek().kind === 'identifier'
+    if (unit) this.advance()
     if (
       this.current().kind === 'identifier' &&
       this.peek().value === '='
@@ -160,9 +182,10 @@ class Parser {
       this.expect('=')
       const expression = this.parseConversion()
       this.expectEnd()
-      return { kind: 'assignment', name, expression }
+      return { kind: 'assignment', name, expression, unit }
     }
 
+    if (unit) throw new SyntaxErrorWithPosition('Expected a unit definition', this.current().position)
     const functionHeader = this.tryFunctionHeader()
     if (functionHeader) {
       const expression = this.parseConversion()
@@ -225,13 +248,41 @@ class Parser {
   }
 
   private parseConversion(): Expression {
+    if (this.current().kind === 'identifier' && this.peek().value === '=>') {
+      const parameter = this.advance().value
+      this.advance()
+      return { type: 'lambda', parameter, body: this.parseConversion() }
+    }
+    if (this.current().value.toLowerCase() === 'what' && this.peek().value.toLowerCase() === 'is') {
+      this.advance()
+      this.advance()
+    }
     const value = this.parseAdditive()
+    const comparison = this.current().value
+    if (['>', '<', '>=', '<=', '==', '!='].includes(comparison)) {
+      this.advance()
+      return { type: 'call', name: comparison, arguments: [value, this.parseAdditive()] }
+    }
+    if (this.current().value.toLowerCase() === 'is') {
+      this.advance()
+      for (const word of ['what', 'percent', 'of']) {
+        if (this.current().value.toLowerCase() !== word) throw new SyntaxErrorWithPosition('Expected ' + word, this.current().position)
+        this.advance()
+      }
+      return { type: 'call', name: 'asPercent', arguments: [value, this.parseAdditive()] }
+    }
     if (this.current().kind === 'identifier' && this.current().value.toLowerCase() === 'to') {
       this.advance()
       if (this.current().kind === 'eof') {
         throw new SyntaxErrorWithPosition('Expected a conversion target', this.current().position)
       }
-      return { type: 'conversion', value, target: this.parseAdditive() }
+      const target = this.parseAdditive()
+      if (this.current().value === 'in' && this.peek().value === 'percent') {
+        this.advance()
+        this.advance()
+        return { type: 'call', name: 'percentChange', arguments: [value, target] }
+      }
+      return { type: 'conversion', value, target }
     }
     return value
   }
@@ -254,6 +305,11 @@ class Parser {
     let expression = this.parseImplicitProduct()
     while (true) {
       const token = this.current()
+      if (token.value.toLowerCase() === 'of') {
+        this.advance()
+        expression = { type: 'call', name: 'percentOf', arguments: [expression, this.parseImplicitProduct()] }
+        continue
+      }
       if (token.value !== '*' && token.value !== '/' && token.value !== '%') break
       const operator = this.advance().value as '*' | '/' | '%'
       expression = {
@@ -270,7 +326,8 @@ class Parser {
     let expression = this.parseUnary()
     while (true) {
       const token = this.current()
-      if (this.startsPrimary(token) && token.value.toLowerCase() !== 'to') {
+      if (this.startsPrimary(token) && !['to', 'of', 'is'].includes(token.value.toLowerCase()) &&
+          !(token.value === 'in' && this.peek().value === 'percent')) {
         const right = this.parseUnary()
         if (right.type === 'identifier' && getUnit(right.name)) right.unitLiteral = true
         expression = {
@@ -331,6 +388,8 @@ class Parser {
 
   private parsePrimary(): Expression {
     const token = this.advance()
+    if (token.kind === 'clock') return { type: 'clock', source: token.value }
+    if (token.kind === 'color') return { type: 'color', hex: token.value.slice(1) }
     if (token.kind === 'number') return { type: 'number', value: parseNumberLiteral(token.value) }
     if (token.kind === 'date') return { type: 'date', value: token.value }
 
@@ -343,7 +402,7 @@ class Parser {
           } while (this.match(','))
         }
         this.expect(')')
-        return { type: 'call', name: token.value, arguments: args }
+        return { type: 'call', name: token.value, position: token.position, arguments: args }
       }
 
       if (
@@ -352,9 +411,9 @@ class Parser {
         ) &&
         this.startsPrimary(this.current())
       ) {
-        return { type: 'call', name: token.value, arguments: [this.parsePostfix()] }
+        return { type: 'call', name: token.value, position: token.position, arguments: [this.parsePostfix()] }
       }
-      return { type: 'identifier', name: token.value }
+      return { type: 'identifier', name: token.value, position: token.position }
     }
 
     if (token.value === '[') {
@@ -362,6 +421,12 @@ class Parser {
       if (this.current().value !== ']') {
         do {
           items.push(this.parseConversion())
+          if (items.length === 1 && this.match('..')) {
+            items.push(this.parseConversion())
+            if (this.match('..')) items.push(this.parseConversion())
+            this.expect(']')
+            return { type: 'call', name: 'sequence', arguments: items }
+          }
         } while (this.match(','))
       }
       this.expect(']')
@@ -426,7 +491,13 @@ function collectDependencies(
   boundNames: Set<string>,
 ): boolean {
   switch (expression.type) {
+    case 'lambda':
+      return collectDependencies(expression.body, dependencies, new Set([...boundNames, expression.parameter]))
+    case 'clock':
+      if (!/^\d{4}-/.test(expression.source)) dependencies.add('today')
+      return false
     case 'number':
+    case 'color':
     case 'date':
       return false
     case 'previous':
@@ -438,10 +509,9 @@ function collectDependencies(
     case 'factorial':
       return collectDependencies(expression.argument, dependencies, boundNames)
     case 'binary':
-      return (
-        collectDependencies(expression.left, dependencies, boundNames) ||
-        collectDependencies(expression.right, dependencies, boundNames)
-      )
+      // Always visit both operands, including after a continuation operator.
+      const left = collectDependencies(expression.left, dependencies, boundNames)
+      return collectDependencies(expression.right, dependencies, boundNames) || left
     case 'call': {
       if (!boundNames.has(expression.name)) dependencies.add(expression.name)
       return expression.arguments.reduce(
@@ -451,7 +521,7 @@ function collectDependencies(
       )
     }
     case 'conversion':
-      // Conversion targets are reserved unit or currency names, never document variables.
+      collectDependencies(expression.target, dependencies, boundNames)
       return collectDependencies(expression.value, dependencies, boundNames)
     case 'list':
       return expression.items.reduce(
@@ -470,6 +540,11 @@ function collectUnitNames(
   conversionTarget = false,
 ): void {
   switch (expression.type) {
+    case 'lambda':
+      collectUnitNames(expression.body, unitNames, conversionTarget)
+      return
+    case 'clock':
+    case 'color':
     case 'number':
     case 'date':
     case 'previous':
@@ -505,7 +580,7 @@ function collectUnitNames(
 }
 
 export function parseLine(source: string): ParsedLine {
-  const statement = new Parser(tokenize(source.trim())).parseStatement()
+  const statement = new Parser(tokenize(source)).parseStatement()
   const dependencies = new Set<string>()
   const unitNames = new Set<string>()
   let usesPrevious = false

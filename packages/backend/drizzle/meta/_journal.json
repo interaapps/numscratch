@@ -15,6 +15,13 @@
       "when": 1785875192746,
       "tag": "0001_pink_reaper",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1798741815601,
+      "tag": "0002_massive_morph",
+      "breakpoints": true
     }
   ]
 }

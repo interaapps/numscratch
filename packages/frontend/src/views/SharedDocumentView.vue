@@ -99,7 +99,7 @@ onBeforeUnmount(() => {
   <div class="flex size-full min-w-0 bg-surface">
     <aside
       v-if="!presentationMode"
-      class="flex w-70 shrink-0 flex-col border-r border-border bg-surface-muted"
+      class="hidden w-70 shrink-0 flex-col md:flex border-r border-border bg-surface-muted"
       aria-label="Shared document"
     >
       <header class="border-b border-border px-5 py-5">
@@ -110,7 +110,7 @@ onBeforeUnmount(() => {
       <div class="min-h-0 flex-1 p-3">
         <div class="rounded-lg bg-active p-3">
           <span class="flex items-center gap-2 text-xs font-medium text-ink-muted">
-            <i class="ti ti-eye" aria-hidden="true" /> Read-only document
+            <i class="ti ti-eye" aria-hidden="true" /> Shared calculator
           </span>
           <strong class="mt-2 block break-words text-sm font-semibold text-ink">
             {{ document?.title ?? 'Shared document' }}
@@ -148,6 +148,7 @@ onBeforeUnmount(() => {
       </div>
       <MathEditor
         v-else-if="document"
+        :key="shareToken"
         :model-value="document.content"
         :currency-rates="currencyRates"
         read-only

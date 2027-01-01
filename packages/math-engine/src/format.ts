@@ -1,3 +1,4 @@
+import { formatColor } from './calculations.ts'
 import type { Dimension, DisplayUnit, RuntimeValue } from './types.ts'
 import { createDimension, dimensionsEqual } from './units.ts'
 
@@ -7,6 +8,7 @@ const numberFormatter = new Intl.NumberFormat('en-US', {
 })
 
 export function formatNumber(value: number): string {
+  if (Number.isNaN(value)) return 'NaN'
   if (!Number.isFinite(value)) return value > 0 ? 'Infinity' : '-Infinity'
   const absolute = Math.abs(value)
   if (absolute !== 0 && (absolute >= 1e12 || absolute < 1e-9)) {
@@ -104,6 +106,8 @@ function normalizeUnitSymbol(symbol: string): string {
 
 export function formatValue(value: RuntimeValue): string {
   switch (value.kind) {
+    case 'color': return formatColor(value)
+    case 'zoned': return value.text
     case 'quantity': {
       if (
         dimensionsEqual(value.dimension, createDimension({ time: 1 })) &&

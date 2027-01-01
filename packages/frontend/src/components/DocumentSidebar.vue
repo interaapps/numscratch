@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import type { NumscratchDocumentData } from '@/database/documents'
+import { computed, ref } from 'vue'
+import AppDialog from './AppDialog.vue'
+import type { NumscratchDocumentData, Organization } from '@/database/documents'
 import type { AccountUser } from '@/stores/workspace'
 import type { SyncStatus } from '@/services/document-sync'
 
-defineProps<{
+const props = defineProps<{
   collapsed: boolean
   documents: NumscratchDocumentData[]
   activeDocumentId: string
@@ -18,6 +20,8 @@ defineProps<{
 const emit = defineEmits<{
   create: []
   delete: [id: string]
+  duplicate: [id: string]
+  organize: [id: string, value: Organization]
   login: []
   logout: []
   open: [id: string]
@@ -25,6 +29,29 @@ const emit = defineEmits<{
   share: [id: string]
   toggle: []
 }>()
+const selected = ref('')
+const folder = ref('')
+const tags = ref('')
+const pinned = ref(false)
+const favorite = ref(false)
+const current = computed(() => props.documents.find(doc => doc.id === selected.value))
+const folders = computed(() => [...new Set(props.documents.flatMap(doc => doc.organization?.folder || []))].sort())
+function manage(doc: NumscratchDocumentData) {
+  selected.value = doc.id
+  folder.value = doc.organization?.folder ?? ''
+  tags.value = doc.organization?.tags.join(', ') ?? ''
+  pinned.value = doc.organization?.pinned ?? false
+  favorite.value = doc.organization?.favorite ?? false
+}
+const tagList = computed(() => [...new Set(tags.value.split(',').map(s => s.trim()).filter(Boolean))])
+const invalid = computed(() => tagList.value.length > 30 || tagList.value.some(tag => tag.length > 50))
+function save() {
+  if (invalid.value) return
+  emit('organize', selected.value, {
+    folder: folder.value.trim(), tags: tagList.value, pinned: pinned.value, favorite: favorite.value,
+  })
+  selected.value = ''
+}
 </script>
 
 <template>
@@ -94,6 +121,7 @@ const emit = defineEmits<{
         <span class="sr-only">Opening local documents…</span>
         <i class="ti ti-loader-2 animate-spin" aria-hidden="true" />
       </span>
+      <p v-else-if="!collapsed && !documents.length" class="p-3 text-xs text-ink-subtle">No documents yet.</p>
       <ul v-else class="space-y-0.5">
         <li
           v-for="document in documents"
@@ -112,10 +140,27 @@ const emit = defineEmits<{
           >
             <i
               class="ti shrink-0 text-sm text-ink-subtle"
-              :class="document.ownerId === 'local' ? 'ti-device-laptop' : 'ti-cloud'"
+              :class="document.organization?.pinned ? 'ti-pin-filled text-accent' : document.ownerId === 'local' ? 'ti-device-laptop' : 'ti-cloud'"
               aria-hidden="true"
             />
-            <span v-if="!collapsed" class="truncate text-sm text-ink">{{ document.title }}</span>
+            <span v-if="!collapsed" class="min-w-0">
+              <span class="block truncate text-sm text-ink">{{ document.title }}</span>
+              <small v-if="document.organization?.folder || document.organization?.tags.length"
+                class="block truncate text-[0.66rem] text-ink-subtle">
+                {{ document.organization.folder }} {{ document.organization.tags.map(tag => '#' + tag).join(' ') }}
+              </small>
+            </span>
+            <i v-if="document.organization?.favorite && !collapsed" class="ti ti-star-filled ml-auto text-xs text-warm" title="Favorite" />
+          </button>
+          <button
+            v-if="!collapsed"
+            type="button"
+            class="grid size-7 shrink-0 place-items-center rounded text-ink-subtle opacity-0 transition hover:bg-hover hover:text-accent focus:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-accent group-hover:opacity-100"
+            :aria-label="'Manage ' + document.title"
+            title="Organize or duplicate"
+            @click="manage(document)"
+          >
+            <i class="ti ti-dots text-sm" aria-hidden="true" />
           </button>
           <button
             v-if="!collapsed && document.ownerId !== 'local'"
@@ -202,5 +247,33 @@ const emit = defineEmits<{
         </button>
       </div>
     </div>
+    <AppDialog v-if="current" aria-label="Manage document" @close="selected = ''">
+      <form class="grid gap-4 rounded-xl border border-border bg-surface p-5 text-sm text-ink shadow-xl" @submit.prevent="save">
+        <header class="flex items-center justify-between gap-3">
+          <h2 class="truncate text-base font-semibold">{{ current.title }}</h2>
+          <button type="button" aria-label="Close" @click="selected = ''"><i class="ti ti-x" /></button>
+        </header>
+        <div class="flex gap-6">
+          <label class="flex items-center gap-2"><input v-model="favorite" type="checkbox" class="accent-accent" /> Favorite</label>
+          <label class="flex items-center gap-2"><input v-model="pinned" type="checkbox" class="accent-accent" /> Pin to top</label>
+        </div>
+        <label>Folder
+          <input v-model="folder" list="folders" maxlength="100" placeholder="Choose or create a folder"
+            class="mt-1.5 w-full rounded-md border border-border bg-surface-muted px-3 py-2" />
+          <datalist id="folders"><option v-for="name in folders" :key="name" :value="name" /></datalist>
+        </label>
+        <label>Tags
+          <input v-model="tags" placeholder="Separate tags with commas"
+            class="mt-1.5 w-full rounded-md border border-border bg-surface-muted px-3 py-2" />
+        </label>
+        <small v-if="invalid" role="alert">Use up to 30 tags of 50 characters each.</small>
+        <footer class="flex items-center justify-between gap-2">
+          <button type="button" class="rounded-md px-2 py-2 hover:bg-hover" @click="emit('duplicate', selected); selected = ''">
+            <i class="ti ti-copy" /> Duplicate
+          </button>
+          <button :disabled="invalid" class="rounded-md bg-accent-solid px-4 py-2 text-white disabled:opacity-40">Save</button>
+        </footer>
+      </form>
+    </AppDialog>
   </nav>
 </template>

@@ -1,4 +1,12 @@
+export interface Organization {
+  folder: string
+  tags: string[]
+  pinned: boolean
+  favorite: boolean
+}
+
 export interface SyncDocument {
+  organization?: Organization
   id: string
   ownerId: string
   title: string

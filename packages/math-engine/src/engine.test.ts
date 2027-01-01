@@ -7,6 +7,11 @@ import {
   getCompatibleConversionCompletions,
   getLanguageCompletions,
   MathDocument,
+  changeParameter,
+  mergePreview,
+  parameterOf,
+  renameVariable,
+  seekGoal,
   tokenizeForHighlighting,
 } from './index.ts'
 
@@ -928,4 +933,121 @@ test('reports malformed collection structures clearly', () => {
   assert.match(results[0]!, /Expected "]"/)
   assert.equal(results[1], 'Unexpected closing brace')
   assert.equal(results[2], 'Lists must have the same length')
+})
+
+test('continuation lines retain dependencies on the right operand', () => {
+  const doc = new MathDocument('tax = 2\n100\n+ tax')
+  const result = doc.update('tax = 4\n100\n+ tax')
+  assert.equal(result.lines[2]!.formatted, '104')
+  assert.deepEqual(result.lines[2]!.dependencies, [result.lines[0]!.id, result.lines[1]!.id])
+})
+
+test('function calls use lexical scope and properties stay inside their objects', () => {
+  assert.deepEqual(evaluate('x = 10\ng(t) = x + t\nf(x) = g(1)\nf(3)\no {\nx = 9\n}\nx\no.x').slice(3),
+    ['11', '{ x: 9 }', '9', '', '10', '9'])
+  assert.match(evaluate('obj {\na = 1\n}\nobj.constructor').at(-1)!, /Unknown property/)
+})
+
+test('percentage questions preserve modulo, precedence, units and currency', () => {
+  assert.deepEqual(evaluate([
+    '20% of 150 EUR', 'what is 25% of 40 kg + 2 kg?', '50 is what % of 200',
+    '100 to 150 in %', '100 EUR to 90 EUR in %', '10%3', '200 EUR + 10%',
+    '200 EUR - 10%', 'asPercent(2 m, 400 cm)', 'percentChange(0, 10)',
+  ].join('\n')), ['30 EUR', '12 kg', '25%', '50%', '-10%', '1', '220 EUR', '180 EUR', '50%', 'Division by zero'])
+})
+
+test('finance accepts annual rates and positive payments including zero interest', () => {
+  assert.deepEqual(evaluate([
+    'compoundInterest(1000 EUR, 10%, 2)', 'simpleInterest(1000, 10%, 2)',
+    'presentValue(1210, 10%, 2)', 'pmt(0%, 2, 2400 EUR)',
+    'round(pmt(4%, 30, 300000 EUR), 2)', 'pmt(0%, 2, 2400, 1)',
+  ].join('\n')), ['1,210 EUR', '1,200', '1,000', '100 EUR', '1,432.25 EUR', '1,200'])
+  assert.match(evaluate('pmt(1%, 0, 100)')[0]!, /positive/)
+})
+
+test('calendar math clamps leap days and respects inclusive business dates', () => {
+  assert.deepEqual(evaluate([
+    '2024-01-31 + 1 month', '2024-02-29 + 1 year', '2026-03-29 + 1 day',
+    '2026-03-30 - 2026-03-28', 'workdays(2026-01-05, 2026-01-11)',
+    'workdays(2026-01-11, 2026-01-05, [2026-01-05, 2026-01-05, 2026-01-10])',
+  ].join('\n')), ['2024-02-29', '2025-02-28', '2026-03-30', '2 day', '5', '-4'])
+  let now = new Date(2026, 11, 31, 23)
+  const doc = new MathDocument('today\nNOW', { now: () => now })
+  assert.equal(now.getHours(), 23)
+  now = new Date(2027, 0, 1)
+  assert.equal(doc.refreshTime().lines[0]!.formatted, '2027-01-01')
+})
+
+test('clock conversions account for seasonal offsets and reject DST gaps and overlaps', () => {
+  const result = evaluate([
+    '2026-01-15T14:00 Berlin to Tokyo', '2026-07-15 14:00 Europe/Berlin to Asia/Tokyo',
+    '2026-01-01T22:00 UTC to Tokyo', '2026-03-29T02:30 Berlin to UTC',
+    '2026-10-25T02:30 Berlin to UTC',
+  ].join('\n'))
+  assert.deepEqual(result.slice(0, 3), ['2026-01-15 22:00 Tokyo', '2026-07-15 21:00 Asia/Tokyo', '2026-01-02 07:00 Tokyo'])
+  assert.match(result[3]!, /skipped/)
+  assert.match(result[4]!, /Ambiguous/)
+})
+
+test('inclusive sequences, lambda scopes and original numeric map coexist', () => {
+  const source = 'limitValue = 2\nxs = filter([1..5], x => x > limitValue)\nmap(xs, x => x * 10)'
+  const doc = new MathDocument(source)
+  assert.equal(doc.getSnapshot().lines[2]!.formatted, '[30, 40, 50]')
+  assert.equal(doc.update(source.replace('= 2', '= 4')).lines[2]!.formatted, '[50]')
+  assert.deepEqual(evaluate('map([3..1], square)\nmap(5, 0, 10, 0, 100)\n[1..7..2]\nfilter([1..4], isEven)'),
+    ['[9, 4, 1]', '50', '[1, 3, 5, 7]', '[2, 4]'])
+  assert.match(evaluate('[1..100000000]')[0]!, /10,000/)
+})
+
+test('custom units are document-local, dimension checked and invalidate conversion targets', () => {
+  const source = 'unit pizza = 8 slices\nunit box = 2 pizza\n16 slices to pizza\n2 box to slices\nunit tray = 3 cupsCustom\n1 pizza to tray'
+  const doc = new MathDocument(source)
+  const lines = doc.getSnapshot().lines
+  assert.equal(lines[2]!.formatted, '2 pizza')
+  assert.equal(lines[3]!.formatted, '32 slices')
+  assert.match(lines[5]!.error!, /Incompatible/)
+  assert.equal(doc.update(source.replace('8 slices', '4 slices')).lines[2]!.formatted, '4 pizza')
+  assert.equal(doc.update('2 slices').lines[0]!.error, 'Unknown name: slices')
+  assert.equal(evaluate('unit stride = 75 cm\n4 stride to m')[1], '3 m')
+})
+
+test('color expressions, comments, chart hints and regression coefficients', () => {
+  assert.deepEqual(evaluate('#abc to rgb\n#abc comment\nrgb(255,87,51) to hex\n#f00 to hsl'),
+    ['rgb(170, 187, 204)', '', '#ff5733', 'hsl(0, 100%, 50%)'])
+  assert.deepEqual(evaluate('fit = linearRegression([1..3], [3, 5, 7])\nfit.slope\nfit.intercept\nfit.r2').slice(1), ['2', '1', '1'])
+  assert.match(evaluate('linearRegression([2,2],[4,5])')[0]!, /different/)
+  const lines = new MathDocument('bar([1,2])\npie([3,5])\nline([2..4])\n1 bar to kPa').getSnapshot().lines
+  assert.deepEqual(lines.map(l => l.chart), ['bar', 'pie', 'line', undefined])
+  assert.equal(lines[3]!.formatted, '100 kPa')
+})
+
+test('controls replace only numeric tokens and visitor edits respect live changes', () => {
+  const source = '  hours = slider(0, 80, 40, 1) # hours\nrate = input(85 EUR)\nweekly = hours * rate'
+  const lines = new MathDocument(source).getSnapshot().lines
+  assert.equal(parameterOf(lines[0]!)?.step, 1)
+  assert.throws(() => changeParameter(lines[0]!, 81))
+  assert.equal(changeParameter(lines[1]!, 90), 'rate = input(90 EUR)')
+  const edited = source.replace('40, 1', '55, 1')
+  const preview = new MathDocument(edited).getSnapshot().lines
+  assert.equal(mergePreview(source, preview, source.replace('85', '90')), edited.replace('85', '90'))
+  assert.equal(mergePreview(source, preview, source.replace('80', '45')), source.replace('80', '45'))
+  assert.equal(seekGoal(lines, 0, 2, 4250), 50)
+  assert.throws(() => seekGoal(lines, 0, 2, 4251), /No matching/)
+  assert.equal(lines[2]!.formatted, '3,400 EUR')
+})
+
+test('goal seek works on ordinary assignments and rejects independent targets', () => {
+  const lines = new MathDocument('price = 25 EUR\ncustomers = 100\ncosts = 500 EUR\nprofit = price * customers - costs').getSnapshot().lines
+  assert.equal(seekGoal(lines, 1, 3, 5000), 220)
+  assert.throws(() => seekGoal(lines, 1, 2, 42), /No matching/)
+})
+
+test('rename respects object properties, function arguments, lambdas, comments and units', () => {
+  const source = '  x = 2 # x\nf(x) = x\ng(a) = x + a\nobj {\nx = 1\ny = x\n}\nx + obj.x\nmap([1..3], x => x + 1)'
+  const lines = new MathDocument(source).getSnapshot().lines
+  assert.equal(renameVariable(lines, 'x', 'price'), source.replace('  x =', '  price =').replace('= x + a', '= price + a').replace('x + obj', 'price + obj'))
+  assert.throws(() => renameVariable(lines, 'x', 'a'), /local name/)
+  assert.throws(() => renameVariable(lines, 'x', 'obj'), /already/)
+  assert.equal(renameVariable(new MathDocument('m = 5\n2 m to cm\nm + 1').getSnapshot().lines, 'm', 'amount'),
+    'amount = 5\n2 m to cm\namount + 1')
 })

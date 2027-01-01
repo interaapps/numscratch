@@ -32,6 +32,16 @@ interface DocumentNode {
   evaluationError?: string
 }
 
+function chartType(name: string): LineResult['chart'] {
+  const type = name.toLowerCase()
+  return type === 'pie' || type === 'bar' || type === 'line' ? type : undefined
+}
+
+function usesClock(node: DocumentNode, names: readonly string[]): boolean {
+  for (const name of node.parsed?.dependencies ?? []) if (names.includes(name.toLowerCase())) return true
+  return false
+}
+
 function setsEqual(left: Set<number>, right: Set<number>): boolean {
   if (left.size !== right.size) return false
   for (const value of left) if (!right.has(value)) return false
@@ -62,6 +72,7 @@ function definitionName(node: DocumentNode): string | undefined {
 
 export class MathDocument {
   private nodes: DocumentNode[] = []
+  private baseUnits = new Map<string, RuntimeValue>()
   private definitions = new Map<string, DocumentNode>()
   private objectProperties = new Map<number, Map<string, DocumentNode>>()
   private reverseDependencies = new Map<number, Set<number>>()
@@ -152,6 +163,8 @@ export class MathDocument {
         this.objectProperties.set(node.id, new Map())
       } else if (statement?.kind === 'object-end') {
         node.structureError = 'Unexpected closing brace'
+      } else if (statement?.kind === 'assignment' && statement.unit && getUnit(statement.name)) {
+        node.structureError = 'Cannot redefine a built-in unit'
       } else if (statement?.kind === 'assignment' && isReservedName(statement.name)) {
         node.structureError = `"${statement.name}" is a reserved name`
       }
@@ -175,7 +188,24 @@ export class MathDocument {
     for (const node of this.nodes) {
       if (node.parseError || node.structureError) continue
       const name = definitionName(node)
-      if (name) this.definitions.set(name, node)
+      if (name && isDefinition(node)) this.definitions.set(name, node)
+    }
+
+    const oldBases = this.baseUnits
+    this.baseUnits = new Map()
+    for (const node of this.definitions.values()) {
+      const statement = node.parsed?.statement
+      if (statement?.kind !== 'assignment' || !statement.unit) continue
+      const expr = statement.expression
+      if (expr.type !== 'binary' || !expr.implicit || expr.right.type !== 'identifier') continue
+      const base = expr.right.name
+      if (!getUnit(base) && !isReservedName(base) && !this.definitions.has(base)) {
+        this.baseUnits.set(base, {
+          kind: 'quantity', value: 1, isUnitLiteral: true,
+          dimension: { ...createDimension(), ['custom:' + base]: 1 },
+          displayUnit: { symbol: base, factor: 1 },
+        })
+      }
     }
 
     let previousCandidate: DocumentNode | undefined
@@ -191,6 +221,7 @@ export class MathDocument {
       }
 
       for (const dependency of node.parsed?.dependencies ?? []) {
+        if (oldBases.has(dependency) !== this.baseUnits.has(dependency)) changedNodeIds.add(node.id)
         if (isBuiltinName(dependency)) continue
         const siblingProperty = node.objectOwnerId
           ? this.objectProperties.get(node.objectOwnerId)?.get(dependency)
@@ -231,7 +262,7 @@ export class MathDocument {
     this.evaluatorOptions = { ...this.evaluatorOptions, dateTimePrecision: nextTimePrecision }
     if (nextTimePrecision !== previousTimePrecision) {
       for (const node of this.nodes) {
-        if (node.parsed?.dependencies.has('now')) changedNodeIds.add(node.id)
+        if (usesClock(node, ['now'])) changedNodeIds.add(node.id)
       }
     }
 
@@ -263,16 +294,16 @@ export class MathDocument {
 
   /** Returns the live refresh cadence needed by this document, or undefined for static documents. */
   getTimeRefreshInterval(): number | undefined {
-    const usesNow = this.nodes.some((node) => node.parsed?.dependencies.has('now'))
-    if (!usesNow) return undefined
+    const usesNow = this.nodes.some((node) => usesClock(node, ['now']))
+    if (!usesNow) return this.nodes.some(node => usesClock(node, ['today', 'tomorrow', 'yesterday'])) ? 60_000 : undefined
     return this.usesMillisecondUnit() ? 50 : 1_000
   }
 
-  /** Re-evaluates only `now` expressions and nodes that depend on them. */
+  /** Update clock and calendar expressions and their dependents. */
   refreshTime(): DocumentSnapshot {
     const dirtyIds = new Set(
       this.nodes
-        .filter((node) => node.parsed?.dependencies.has('now'))
+        .filter((node) => usesClock(node, ['now', 'today', 'tomorrow', 'yesterday']))
         .map((node) => node.id),
     )
     const queue = [...dirtyIds]
@@ -428,7 +459,7 @@ export class MathDocument {
         if (statement.kind === 'function') {
           node.value = { kind: 'function', name: statement.name, parameters: statement.parameters }
         } else if (statement.kind === 'object-start') {
-          const entries: Record<string, RuntimeValue> = {}
+          const entries: Record<string, RuntimeValue> = Object.create(null)
           for (const [name, property] of this.objectProperties.get(node.id) ?? []) {
             const value = evaluateNode(property)
             if (value) entries[name] = value
@@ -441,6 +472,13 @@ export class MathDocument {
             createContext(node, new Map()),
             this.evaluatorOptions,
           )
+          if (statement.kind === 'assignment' && statement.unit) {
+            const unit = node.value
+            if (unit.kind !== 'quantity' || unit.displayUnit?.offset || !Number.isFinite(unit.value) || unit.value <= 0) {
+              throw new EvaluationError('A custom unit requires a positive linear quantity')
+            }
+            node.value = { ...unit, displayUnit: { symbol: statement.name, factor: unit.value }, isUnitLiteral: true }
+          }
         }
       } catch (error) {
         node.evaluationError = errorMessage(error)
@@ -465,7 +503,7 @@ export class MathDocument {
           ? this.objectProperties.get(currentNode.objectOwnerId)?.get(name)
           : undefined
         const definition = siblingProperty ?? this.definitions.get(name)
-        return definition ? evaluateNode(definition) : undefined
+        return definition ? evaluateNode(definition) : this.baseUnits.get(name)
       },
       previous: () => {
         const previous = currentNode.previousNodeId
@@ -487,7 +525,7 @@ export class MathDocument {
         }
 
         evaluateNode(definition)
-        const functionLocals = new Map<string, RuntimeValue>(locals)
+        const functionLocals = new Map<string, RuntimeValue>()
         statement.parameters.forEach((parameter, index) => functionLocals.set(parameter, args[index]!))
         activeFunctionCalls.add(name)
         try {
@@ -536,6 +574,9 @@ export class MathDocument {
           source: node.source,
           value,
           formatted: value ? formatValue(value) : '',
+          dependencies: [...node.dependencyNodeIds],
+          chart: 'expression' in statement && statement.expression.type === 'call'
+            ? chartType(statement.expression.name) : undefined,
           definition,
         }
       } catch (error) {

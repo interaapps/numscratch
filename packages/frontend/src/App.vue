@@ -91,6 +91,11 @@ async function createDocument(): Promise<void> {
   await router.push({ name: 'document', params: { documentId: id } })
 }
 
+async function duplicateDocument(id: string) {
+  const copy = await workspace.duplicateDocument(id)
+  if (copy) openDocument(copy)
+}
+
 function toggleSidebar(): void {
   sidebarCollapsed.value = !sidebarCollapsed.value
   localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(sidebarCollapsed.value))
@@ -176,6 +181,8 @@ onBeforeUnmount(() => {
       :sync-label="syncLabel"
       @create="createDocument"
       @delete="workspace.deleteDocument"
+      @duplicate="duplicateDocument"
+      @organize="workspace.organizeDocument"
       @login="workspace.login"
       @logout="workspace.logout"
       @open="openDocument"

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { useEventBus } from '@vueuse/core'
+import type { AnalysisMode } from './math-editor/types'
 import { MathDocument } from '@numscratch/math-engine'
-import type { NumscratchDocumentData } from '@/database/documents'
+import type { NumscratchDocumentData, Organization } from '@/database/documents'
 import AppDialog from '@/components/AppDialog.vue'
 import { copyText } from '@/services/clipboard'
 
-type PaletteAction = 'create' | 'toggle-sidebar' | 'math-input'
+type PaletteAction = 'create' | 'toggle-sidebar' | 'math-input' | AnalysisMode
 
 interface PaletteItem {
   id: string
@@ -14,6 +16,8 @@ interface PaletteItem {
   icon: string
   shortcut?: string
   documentId?: string
+  searchText?: string
+  organization?: Organization
   action?: PaletteAction
 }
 
@@ -33,6 +37,7 @@ const emit = defineEmits<{
 }>()
 
 const query = ref('')
+const analysisCommands = useEventBus<AnalysisMode>('numscratch:analysis')
 const selectedIndex = ref(0)
 const searchInput = ref<HTMLInputElement>()
 
@@ -61,12 +66,19 @@ const actionItems = computed<PaletteItem[]>(() => [
     shortcut: 'Ctrl Shift M',
     action: 'math-input',
   },
+  ...(props.activeDocumentId ? [
+    { id: 'action-what-if', label: 'What-if', detail: 'Compare scenarios side by side', icon: 'ti-columns-3', action: 'What-if' },
+    { id: 'action-goal', label: 'Goal seek', detail: 'Find an input for a target result', icon: 'ti-target-arrow', action: 'Goal seek' },
+    { id: 'action-rename', label: 'Rename', detail: 'Rename a variable or function throughout this document', icon: 'ti-pencil', action: 'Rename' },
+  ] satisfies PaletteItem[] : []),
 ])
 
 const documentItems = computed<PaletteItem[]>(() =>
   props.documents.map((document) => ({
     id: `document-${document.id}`,
     label: document.title,
+    organization: document.organization,
+    searchText: [document.content, document.organization?.folder, ...(document.organization?.tags ?? [])].join('\n'),
     detail: document.content.split('\n').find((line) => line.trim())?.trim() || 'Empty document',
     icon: document.ownerId === 'local' ? 'ti-device-laptop' : 'ti-cloud',
     shortcut: document.id === props.activeDocumentId ? 'Current' : undefined,
@@ -76,11 +88,26 @@ const documentItems = computed<PaletteItem[]>(() =>
 
 const filteredItems = computed(() => {
   const normalizedQuery = query.value.trim().toLowerCase()
+  const filter = normalizedQuery.match(/^(is|folder|tag):(.+)$/)
+  if (filter) {
+    const value = filter[2]!.trim()
+    return documentItems.value.filter(({ organization }) => {
+      if (filter[1] === 'folder') return organization?.folder.toLowerCase() === value
+      if (filter[1] === 'tag') return organization?.tags.some(tag => tag.toLowerCase() === value)
+      if (value === 'favorite') return organization?.favorite
+      if (value === 'pinned') return organization?.pinned
+      return value === 'unfiled' && !organization?.folder
+    })
+  }
   const items = [...actionItems.value, ...documentItems.value]
   if (!normalizedQuery) return items
-  return items.filter((item) =>
-    `${item.label} ${item.detail}`.toLowerCase().includes(normalizedQuery),
-  )
+  return items.flatMap(item => {
+    const text = item.searchText ?? item.detail
+    const match = text.toLowerCase().indexOf(normalizedQuery)
+    if (match < 0) return item.label.toLowerCase().includes(normalizedQuery) ? [item] : []
+    const start = Math.max(text.lastIndexOf('\n', match - 1) + 1, match - 30)
+    return [{ ...item, detail: text.slice(start, match + normalizedQuery.length + 80).split('\n')[0]!.trim() }]
+  })
 })
 
 const calculationResult = computed(() => {
@@ -109,6 +136,7 @@ function runItem(item: PaletteItem): void {
   else if (item.action === 'create') emit('create')
   else if (item.action === 'toggle-sidebar') emit('toggle-sidebar')
   else if (item.action === 'math-input') emit('math-input')
+  else if (item.action) analysisCommands.emit(item.action)
   emit('close')
 }
 

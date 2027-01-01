@@ -6,6 +6,7 @@ const props = withDefaults(
     ariaLabel?: string
     titleId?: string
     descriptionId?: string
+    wide?: boolean
     fullscreen?: boolean
     closeOnEscape?: boolean
   }>(),
@@ -13,6 +14,7 @@ const props = withDefaults(
     ariaLabel: undefined,
     titleId: undefined,
     descriptionId: undefined,
+    wide: false,
     fullscreen: false,
     closeOnEscape: true,
   },
@@ -93,7 +95,7 @@ onBeforeUnmount(() => {
         :aria-labelledby="titleId"
         :aria-describedby="descriptionId"
         :tabindex="-1"
-        :class="fullscreen ? 'size-full' : 'w-full max-w-md'"
+        :class="fullscreen ? 'size-full' : wide ? 'w-full min-w-0 max-w-4xl' : 'w-full min-w-0 max-w-md'"
         @keydown="handleKeydown"
       >
         <slot />

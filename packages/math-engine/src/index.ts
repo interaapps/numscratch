@@ -1,3 +1,5 @@
+export { renameVariable } from './rename.ts'
+export { mergePreview, changeParameter, displayedNumber, parameterOf, seekGoal, type Parameter } from './scenarios.ts'
 export { MathDocument } from './document.ts'
 export {
   BUILTIN_FUNCTION_NAMES,

@@ -199,3 +199,68 @@ limit(f, 2)
 Vectors are lists and matrices are nested lists. Helpers include distances, midpoint and coordinate conversions; `dot`, `cross`, `magnitude`, `normalize`, `angleBetween`, and `projection`; and `det`, `transpose`, `inverseMatrix`, `trace`, `rank`, `identity`, and matrix arithmetic.
 
 The constants `tau`, `phi`, `sqrt2`, `sqrt1_2`, `ln2`, `ln10`, `log2e`, and `log10e` are available alongside `pi` and `e`.
+
+## Interactive calculations
+
+```text
+price = input(25 EUR)
+customers = slider(0, 500, 100, 1)
+profit = price * customers - 500 EUR
+```
+
+Use a top-level assignment and literal numbers for editor controls. An input may include a unit or currency. Slider arguments are minimum, maximum, current value and an optional positive step. Shared calculators change only the visitor's preview.
+
+## Percentages and finance
+
+```text
+20% of 150 EUR                      # 30 EUR
+30 is what % of 150                 # 20%
+100 to 150 in %                     # 50%
+percentChange(100, 80)              # -20%
+simpleInterest(1000 EUR, 5%, 2)     # 1,100 EUR
+compoundInterest(1000, 5%, 2)       # 1,102.5
+presentValue(1102.5, 5%, 2)         # 1,000
+round(pmt(4%, 30, 300000 EUR), 2)   # 1,432.25 EUR
+```
+
+Rates are annual decimals or percentages. Simple and compound interest return the final balance including principal. Compound interest and present value default to annual compounding. The fourth argument changes periods per year. The loan payment function takes annual nominal rate, years, principal and optional payments per year (default 12). It returns the positive payment for an amortizing loan with payments at period end.
+
+## Calendar and time zones
+
+```text
+workdays(2026-01-05, 2026-01-11, [2026-01-06])  # 4
+14:00 Berlin to Tokyo
+2026-07-15T14:00 Europe/Berlin to America/New_York
+```
+
+Workdays count Monday through Friday including both endpoints. Supply an optional list of holidays to exclude. Reversed dates negate the result. A clock conversion without a date uses today in the source zone. Use IANA time zone identifiers or common aliases such as Berlin, Tokyo, London and New_York. Ambiguous and nonexistent local times during clock changes produce an error.
+
+## Lists, charts and regression
+
+```text
+xs = filter([1..10], x => x > 3)
+ys = map(xs, x => 2 * x + 1)
+fit = linearRegression(xs, ys)
+fit.slope
+fit.intercept
+fit.r2
+line(ys)
+bar([1..9..2])
+pie([30, 50, 20])
+```
+
+Bracket ranges include the endpoint if reached. A third number sets the step. The limit is 10,000 elements. The existing `range(start, end, step)` excludes the endpoint. Map and filter accept a single-argument function name or a lambda. Regression uses ordinary least squares with an intercept. Chart functions preserve the collection value and set the initial chart type. Named objects provide labels. Use compatible quantities or values in one currency.
+
+## Document units and colors
+
+```text
+unit stride = 75 cm
+4 stride to m
+unit pizza = 8 slices
+3 pizza to slices
+#ff5733 to rgb
+rgb(255, 87, 51) to hex
+#f00 to hsl
+```
+
+Unit definitions accept a positive linear scale. An unknown base such as `slices` creates a document-local dimension. Use three or six hexadecimal digits with a conversion target, or assign the color to a variable. Other lines starting with a hash remain comments.

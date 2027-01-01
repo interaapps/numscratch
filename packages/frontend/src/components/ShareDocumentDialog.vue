@@ -103,7 +103,7 @@ onMounted(() => void loadShare())
         <span class="min-w-0 flex-1">
           <h2 id="share-document-title" class="truncate text-base font-semibold text-ink">Share “{{ documentTitle }}”</h2>
           <p id="share-document-description" class="mt-1 text-sm leading-relaxed text-ink-muted">
-            Anyone with the link can view this document. Editing is never allowed.
+            Anyone with the link can try input() and slider() controls locally. Your document stays unchanged.
           </p>
         </span>
         <button
@@ -167,7 +167,7 @@ onMounted(() => void loadShare())
       <div v-else class="mt-5">
         <div class="rounded-lg border border-border bg-surface-muted p-4 text-sm text-ink-muted">
           <p v-if="syncStatus !== 'synced'">Wait until this document has finished syncing before creating its link.</p>
-          <p v-else>Create a read-only link that keeps itself up to date while this document changes.</p>
+          <p v-else>The link follows your live changes. Add input(85 EUR) or slider(0, 100, 50) to let visitors try their own values.</p>
         </div>
         <button
           type="button"

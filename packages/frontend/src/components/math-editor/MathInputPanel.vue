@@ -40,6 +40,14 @@ const categories: ReadonlyArray<{ value: LibraryCategory; label: string }> = [
 ]
 
 const examples: readonly ExampleEntry[] = [
+  { title: 'Interactive calculator', detail: 'Share adjustable inputs and compare scenarios', text: 'hours = slider(0, 80, 40, 1)\nhourlyRate = input(85 EUR)\nweekly = hours * hourlyRate\nyearly = weekly * 52', icon: 'ti-adjustments' },
+  { title: 'Charts', detail: 'Click the chart icon to visualize a collection', text: 'costs {\n  rent = 900 EUR\n  food = 350 EUR\n  travel = 120 EUR\n}\npie(costs)\nbar(costs)\nline([1, 4, 3, 8])', icon: 'ti-chart-pie' },
+  { title: 'Percentages', detail: 'Parts, ratios and percentage change', text: '20% of 150 EUR\n30 is what % of 150\n100 to 150 in %', icon: 'ti-percentage' },
+  { title: 'Finance', detail: 'Compound balance and monthly loan payment', text: 'compoundInterest(1000 EUR, 5%, 10)\npmt(4%, 30, 300000 EUR)', icon: 'ti-coins' },
+  { title: 'Workdays and zones', detail: 'Weekdays and local time conversions', text: 'workdays(today, today + 30 days)\n14:00 Berlin to Tokyo', icon: 'ti-calendar' },
+  { title: 'Ranges and regression', detail: 'Filter, map and fit a line', text: 'xs = filter([1..10], x => x > 3)\nys = map(xs, x => 2 * x + 1)\nfit = linearRegression(xs, ys)\nfit.slope', icon: 'ti-chart-line' },
+  { title: 'Custom units', detail: 'Define units for this document', text: 'unit pizza = 8 slices\n3 pizza to slices', icon: 'ti-pizza' },
+  { title: 'Colors', detail: 'Convert hex, RGB and HSL', text: '#ff5733 to rgb\nrgb(255,87,51) to hsl\nrgb(12,34,56) to hex', icon: 'ti-palette' },
   { title: 'Variables', detail: 'Reuse values in later calculations', text: 'price = 120\ntax = price * 0.19\nprice + tax', icon: 'ti-variable' },
   { title: 'Unit conversion', detail: 'Convert compatible measurements', text: 'distance = 100 km\ndistance to miles', icon: 'ti-ruler-measure' },
   { title: 'Download time', detail: 'Combine data and transfer speed', text: 'download = 20 GB\nspeed = 100 Mbps\ndownload / speed', icon: 'ti-download' },

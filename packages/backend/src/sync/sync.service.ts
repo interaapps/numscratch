@@ -3,7 +3,7 @@ import { and, asc, count, eq, gt } from 'drizzle-orm'
 import { Observable, Subject } from 'rxjs'
 import { DatabaseService } from '../database/database.service'
 import { documents, syncChanges, type StoredDocument } from '../database/schema'
-import { syncDocumentsEqual } from './sync-document'
+import { parseOrganization, syncDocumentsEqual } from './sync-document'
 import type { SyncCheckpoint, SyncDocument, SyncPushRow } from './sync.types'
 
 const MAX_BATCH_SIZE = 100
@@ -86,6 +86,7 @@ export class SyncService {
               id: value.id,
               title: value.title,
               content: value.content,
+              organization: JSON.stringify(value.organization) ?? null,
               createdAt: value.createdAt,
               updatedAt: value.updatedAt,
               revision: value.revision,
@@ -96,6 +97,7 @@ export class SyncService {
               set: {
                 title: value.title,
                 content: value.content,
+                organization: JSON.stringify(value.organization) ?? null,
                 createdAt: value.createdAt,
                 updatedAt: value.updatedAt,
                 revision: value.revision,
@@ -151,6 +153,7 @@ export class SyncService {
     const parsed: SyncDocument = {
       id: this.stringField(document.id, 'id', 64),
       ownerId: this.stringField(document.ownerId, 'ownerId', 128),
+      organization: parseOrganization(document.organization),
       title: this.stringField(document.title, 'title', 255, true),
       content: this.stringField(document.content, 'content', MAX_CONTENT_LENGTH, true),
       createdAt: this.numberField(document.createdAt, 'createdAt'),
@@ -181,6 +184,7 @@ export class SyncService {
     return {
       id: row.id,
       ownerId: row.ownerId,
+      ...(row.organization ? { organization: parseOrganization(JSON.parse(row.organization)) } : {}),
       title: row.title,
       content: row.content,
       createdAt: row.createdAt,

@@ -10,7 +10,10 @@ export async function copyText(value: string): Promise<void> {
     clipboardInput.style.opacity = '0'
     document.body.appendChild(clipboardInput)
     clipboardInput.select()
-    document.execCommand('copy')
-    clipboardInput.remove()
+    try {
+      if (!document.execCommand('copy')) throw new Error('Clipboard unavailable')
+    } finally {
+      clipboardInput.remove()
+    }
   }
 }

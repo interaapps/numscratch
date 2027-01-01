@@ -4,6 +4,10 @@ import {
   getCompatibleConversionCompletions,
   getLanguageCompletions,
   MathDocument,
+  changeParameter,
+  mergePreview,
+  parameterOf,
+  type LineResult,
   tokenizeForHighlighting,
   type HighlightToken,
 } from '@numscratch/math-engine'
@@ -11,12 +15,15 @@ import GraphControls from '@/components/math-editor/GraphControls.vue'
 import MathAutocomplete from '@/components/math-editor/MathAutocomplete.vue'
 import MathInputPanel from '@/components/math-editor/MathInputPanel.vue'
 import MathResults from '@/components/math-editor/MathResults.vue'
-import type { EditorSuggestion, MathInputRequest } from '@/components/math-editor/types'
+import { useEventBus } from '@vueuse/core'
+import type { AnalysisMode, EditorSuggestion, MathInputRequest } from '@/components/math-editor/types'
 import {
   currencyHistoryRanges,
   useMathGraphs,
 } from '@/components/math-editor/useMathGraphs'
 
+const CollectionChart = defineAsyncComponent(() => import('@/components/math-editor/CollectionChart.vue'))
+const AnalysisDialog = defineAsyncComponent(() => import('@/components/math-editor/AnalysisDialog.vue'))
 const GraphDialog = defineAsyncComponent(() => import('@/components/GraphDialog.vue'))
 
 interface CompletionContext {
@@ -37,7 +44,6 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const source = ref(props.modelValue)
 const mathDocument = new MathDocument(props.modelValue, { currencyRates: props.currencyRates })
 const snapshot = shallowRef(mathDocument.getSnapshot())
-const workspace = ref<HTMLDivElement>()
 const editorPane = ref<HTMLDivElement>()
 const editor = ref<HTMLTextAreaElement>()
 const inputPanelButton = ref<HTMLButtonElement>()
@@ -47,8 +53,6 @@ const suggestions = ref<EditorSuggestion[]>([])
 const selectedSuggestion = ref(0)
 const completionContext = ref<CompletionContext>()
 const autocompletePosition = ref({ left: '1rem', top: '3rem' })
-const hoveredLineTop = ref(0)
-const hoveredLineVisible = ref(false)
 const inputPanelOpen = ref(false)
 let lastPointerClientY: number | undefined
 let timeRefreshTimer: ReturnType<typeof window.setTimeout> | undefined
@@ -69,6 +73,47 @@ const {
   updateFunctionGraph,
 } = useMathGraphs(mathDocument)
 
+const chartLine = shallowRef<LineResult>()
+const analysis = ref<{ mode: AnalysisMode, initialOutput?: number }>()
+useEventBus<AnalysisMode>('numscratch:analysis').on(mode => {
+  if (!props.readOnly) analysis.value = { mode }
+})
+const hoverIndex = ref(-1)
+const hoveredLineTop = ref(0)
+const highlighted = computed(() => {
+  const hovered = snapshot.value.lines[hoverIndex.value]
+  const ids = new Set(hovered?.dependencies)
+  if (hovered) for (const line of snapshot.value.lines) {
+    if (line.dependencies?.includes(hovered.id)) ids.add(line.id)
+  }
+  return ids
+})
+const interactive = computed(() => snapshot.value.lines.some(line => {
+  const param = parameterOf(line)
+  return param && param.kind !== 'literal'
+}))
+
+function showGraph(line: LineResult) {
+  if (line.value?.kind === 'object' || line.value?.kind === 'list') chartLine.value = line
+  else openGraph(line)
+}
+function applySource(next: string) {
+  analysis.value = undefined
+  source.value = next
+  snapshot.value = mathDocument.update(next)
+  if (!props.readOnly) emit('update:modelValue', next)
+  scheduleTimeRefresh()
+  closeAutocomplete()
+  void nextTick(syncScroll)
+}
+function adjust(index: number, value: number) {
+  const lines = snapshot.value.lines
+  const line = lines[index]
+  if (!line || parameterOf(line)?.kind === 'literal') return
+  const next = lines.map(l => l.source)
+  next[index] = changeParameter(line, value)
+  applySource(next.join('\n'))
+}
 const highlightedTokens = computed(() => tokenizeForHighlighting(source.value))
 const definitionNames = computed(
   () => new Set(snapshot.value.lines.flatMap((line) => (line.definition ? [line.definition] : []))),
@@ -118,20 +163,14 @@ function syncScroll(): void {
 }
 
 function updateHoveredLine(clientY: number): void {
-  const workspaceElement = workspace.value
   const textarea = editor.value
-  if (!workspaceElement || !textarea) return
-
-  const workspaceBounds = workspaceElement.getBoundingClientRect()
+  if (!textarea) return
   const styles = window.getComputedStyle(textarea)
   const lineHeight = Number.parseFloat(styles.lineHeight)
   const paddingTop = Number.parseFloat(styles.paddingTop)
-  const pointerY = clientY - workspaceBounds.top
-  const documentY = pointerY + textarea.scrollTop - paddingTop
-  const lineIndex = Math.max(0, Math.floor(documentY / lineHeight))
-
-  hoveredLineTop.value = paddingTop + lineIndex * lineHeight - textarea.scrollTop
-  hoveredLineVisible.value = true
+  const documentY = clientY - textarea.getBoundingClientRect().top + textarea.scrollTop
+  hoverIndex.value = Math.max(0, Math.floor((documentY - paddingTop) / lineHeight))
+  hoveredLineTop.value = paddingTop + hoverIndex.value * lineHeight - textarea.scrollTop
 }
 
 function handleWorkspacePointer(event: MouseEvent): void {
@@ -140,8 +179,8 @@ function handleWorkspacePointer(event: MouseEvent): void {
 }
 
 function hideHoveredLine(): void {
+  hoverIndex.value = -1
   lastPointerClientY = undefined
-  hoveredLineVisible.value = false
 }
 
 function getLineContext(caret: number): CompletionContext {
@@ -478,6 +517,7 @@ function closeInputPanel(restoreFocus = false): void {
 }
 
 function handleMathInputShortcut(): void {
+  if (props.readOnly) return
   toggleInputPanel()
   if (!inputPanelOpen.value) editor.value?.focus()
 }
@@ -533,8 +573,13 @@ function handleBlur(): void {
 
 watch(
   () => props.modelValue,
-  (value) => {
+  (value, previous) => {
     if (value === source.value) return
+    analysis.value = undefined
+    chartLine.value = undefined
+    if (props.readOnly) {
+      value = mergePreview(previous, snapshot.value.lines, value, { currencyRates: props.currencyRates })
+    }
     const selectionStart = editor.value?.selectionStart
     const selectionEnd = editor.value?.selectionEnd
     source.value = value
@@ -568,14 +613,13 @@ watch(
     aria-label="Numscratch calculator"
   >
     <div
-      ref="workspace"
-      class="relative grid min-h-0 w-full min-w-0 flex-1 grid-cols-[minmax(20rem,2fr)_minmax(16rem,1fr)] max-[760px]:grid-cols-[minmax(13rem,3fr)_minmax(10rem,2fr)]"
+      class="relative grid min-h-0 w-full min-w-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(min(45%,18rem),1fr)] max-[760px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"
       @mouseleave="hideHoveredLine"
       @mousemove="handleWorkspacePointer"
     >
       <div
-        class="pointer-events-none absolute inset-x-0 top-0 z-[3] h-[var(--line-height)] bg-line-hover opacity-0 transition-[transform,opacity] duration-150 ease-out"
-        :class="{ 'opacity-100': hoveredLineVisible }"
+        class="pointer-events-none absolute inset-x-0 top-0 z-[3] h-[var(--line-height)] bg-line-hover transition-[transform,opacity] duration-150 ease-out motion-reduce:transition-none"
+        :class="hoverIndex >= 0 ? 'opacity-100' : 'opacity-0'"
         :style="{ transform: `translateY(${hoveredLineTop}px)` }"
         aria-hidden="true"
       />
@@ -630,11 +674,23 @@ watch(
         <MathResults
           :lines="snapshot.lines"
           :active-completion-line="suggestions.length > 0 ? completionContext?.lineIndex : undefined"
-          @open-graph="openGraph"
+          :highlighted="highlighted"
+          :allow-goal="!readOnly || interactive"
+          @change="adjust"
+          @goal="analysis = { mode: 'Goal seek', initialOutput: $event }"
+          @open-graph="showGraph"
         />
       </div>
     </div>
 
+    <div v-if="readOnly && interactive" class="absolute bottom-4 left-4 z-30 flex items-center gap-2">
+      <button type="button" class="grid size-9 place-items-center rounded-full border border-border bg-surface-raised text-ink-muted hover:text-accent"
+        title="What-if" aria-label="What-if" @click="analysis = { mode: 'What-if' }">
+        <i class="ti ti-columns-3" aria-hidden="true" />
+      </button>
+      <button v-if="source !== modelValue" type="button" class="rounded-full border border-border bg-surface-raised px-3 py-2 text-xs text-ink-muted hover:text-accent"
+        @click="applySource(modelValue)">Reset preview</button>
+    </div>
     <button
       v-show="!inputPanelOpen && !readOnly"
       ref="inputPanelButton"
@@ -662,6 +718,9 @@ watch(
       />
     </Transition>
 
+    <AnalysisDialog v-if="analysis" v-bind="analysis" :lines="snapshot.lines" :rates="currencyRates"
+      :read-only="readOnly" @close="analysis = undefined" @apply="applySource" />
+    <CollectionChart v-if="chartLine" :line="chartLine" @close="chartLine = undefined" />
     <GraphDialog
       v-if="graphState"
       :title="graphTitle"

@@ -21,6 +21,7 @@ export const documents = mysqlTable(
     id: varchar('id', { length: 64 }).notNull(),
     title: varchar('title', { length: 255 }).notNull(),
     content: longtext('content').notNull(),
+    organization: longtext('organization'),
     createdAt: bigint('created_at', { mode: 'number', unsigned: true }).notNull(),
     updatedAt: bigint('updated_at', { mode: 'number', unsigned: true }).notNull(),
     revision: varchar('revision', { length: 64 }).notNull(),

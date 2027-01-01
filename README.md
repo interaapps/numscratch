@@ -12,7 +12,10 @@ Numscratch is a local-first text calculator. Expressions are written on the left
 - Local document persistence in IndexedDB through RxDB
 - Optional OAuth2 login with InteraApps Accounts
 - Conflict-aware, checkpoint-based cloud replication
-- Revocable, read-only share links with live and presentation views
+- Revocable live and presentation links with visitor-local input fields and sliders
+- What-if comparisons, goal seek, reference-aware renaming and dependency highlighting
+- Charts for functions, currencies, numeric lists and objects
+- Search across document contents, folders and tags, plus favorites, pins and duplication
 - A single production container that serves the API and built frontend
 
 ## Architecture
@@ -162,6 +165,24 @@ docker run --rm -p 3000:3000 \
 Register `https://numscratch.example.com/api/v1/auth/callback` as the production OAuth2 callback. TLS must terminate at the container or a trusted reverse proxy so the secure authentication cookie can be used.
 
 The image builds the Vue frontend first, copies it into the NestJS runtime, applies Drizzle migrations on startup, and serves both the SPA and `/api/v1` from port `3000`.
+
+## Interactive documents
+
+Open the book in the editor and choose **Examples** to insert a working calculation. Use **Ctrl/Cmd + K** or **Search** in the sidebar for **What-if**, **Goal seek** and **Rename**.
+
+```text
+hours = slider(0, 80, 40, 1)
+rate = input(85 EUR)
+weekly = hours * rate
+yearly = weekly * 52
+```
+
+- **What-if** compares temporary scenarios side by side. **Apply** replaces the document's numeric inputs with the chosen column. Closing discards the other columns.
+- **Goal seek** estimates one input needed for a numeric result. Choose the result, enter a target in the displayed unit and select a dependent input. Review the proposed value before applying it. This is a local numerical search, so the starting value matters.
+- In an owned document, simple numeric assignments are adjustable too. Shared links expose only top-level `input(...)` and `slider(...)` assignments. Visitors can reset their preview. Their values stay in the tab and disappear on reload. The underlying document and formulas remain visible. A live update replaces an edited control if the owner changed its definition.
+- Hover over a row to see its direct dependencies and dependents. **Rename** updates matching references throughout this document. Click a result to copy it or the adjacent chart icon to open a graph.
+- Hover over a document or focus its **…** menu in the sidebar to duplicate, pin, favorite, assign a folder or edit comma-separated tags. Enter a new folder name to create it. **Ctrl/Cmd + K** searches full document text and metadata. Filter with `folder:Home`, `tag:budget`, `is:pinned`, `is:favorite` or `is:unfiled`.
+- Organization follows the document's existing sync scope. Public shares omit this metadata. The browser migrates older documents on open and the backend applies its database migration on startup.
 
 ## Calculator syntax
 

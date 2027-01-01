@@ -1,4 +1,5 @@
 import {
+  addRxPlugin,
   createRxDatabase,
   type RxCollection,
   type RxConflictHandler,
@@ -8,7 +9,19 @@ import {
 } from 'rxdb/plugins/core'
 import { getRxStorageDexie } from 'rxdb/plugins/storage-dexie'
 
+import { RxDBMigrationSchemaPlugin } from 'rxdb/plugins/migration-schema'
+
+addRxPlugin(RxDBMigrationSchemaPlugin)
+
+export interface Organization {
+  folder: string
+  tags: readonly string[]
+  pinned: boolean
+  favorite: boolean
+}
+
 export interface NumscratchDocumentData {
+  organization?: Organization
   id: string
   ownerId: string
   title: string
@@ -24,7 +37,7 @@ export type NumscratchDatabase = RxDatabase<{ documents: NumscratchCollection }>
 
 const documentSchema: RxJsonSchema<NumscratchDocumentData> = {
   title: 'numscratch document',
-  version: 0,
+  version: 1,
   primaryKey: 'id',
   type: 'object',
   additionalProperties: false,
@@ -32,6 +45,17 @@ const documentSchema: RxJsonSchema<NumscratchDocumentData> = {
     id: { type: 'string', maxLength: 64 },
     ownerId: { type: 'string', maxLength: 128 },
     title: { type: 'string', maxLength: 255 },
+    organization: {
+      type: 'object',
+      properties: {
+        folder: { type: 'string', maxLength: 100 },
+        tags: { type: 'array', maxItems: 30, items: { type: 'string', maxLength: 50 } },
+        favorite: { type: 'boolean' },
+        pinned: { type: 'boolean' },
+      },
+      required: ['folder', 'tags', 'favorite', 'pinned'],
+      additionalProperties: false,
+    },
     content: { type: 'string', maxLength: 1_000_000 },
     createdAt: { type: 'number', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 },
     updatedAt: { type: 'number', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 },
@@ -46,6 +70,10 @@ function documentsEqual(left: NumscratchDocumentData, right: NumscratchDocumentD
     left.id === right.id &&
     left.ownerId === right.ownerId &&
     left.title === right.title &&
+    left.organization?.folder === right.organization?.folder &&
+    left.organization?.pinned === right.organization?.pinned &&
+    left.organization?.favorite === right.organization?.favorite &&
+    JSON.stringify(left.organization?.tags) === JSON.stringify(right.organization?.tags) &&
     left.content === right.content &&
     left.createdAt === right.createdAt &&
     left.updatedAt === right.updatedAt &&
@@ -85,6 +113,7 @@ async function createDatabase(): Promise<NumscratchDatabase> {
   await database.addCollections({
     documents: {
       schema: documentSchema,
+      migrationStrategies: { 1: document => document },
       conflictHandler,
       liveQueryUpdateThrottleTime: 40,
     },

@@ -19,6 +19,21 @@ import { readBasedNumberLiteral } from './numeric-literals.ts'
 const KEYWORDS = new Set(['to', 'today', 'now', 'tomorrow', 'yesterday'])
 
 const FUNCTION_DETAILS: Readonly<Record<string, string>> = Object.freeze({
+  input: 'Editable value, e.g. input(85 EUR)',
+  slider: 'slider(min, max, initial, optional step)',
+  pmt: 'Monthly payment from annual rate, years and principal',
+  compoundInterest: 'Final balance from principal, annual rate, years and optional periods per year',
+  simpleInterest: 'Principal plus simple interest over a number of years',
+  presentValue: 'Discount a future amount by annual rate and years',
+  workdays: 'Weekdays inclusive, optional list of holidays',
+  map: 'Transform a list with x => x * 2 or remap a numeric interval',
+  filter: 'Keep matching items, e.g. filter([1..5], x => x > 2)',
+  sequence: 'Inclusive values from start to end with optional step',
+  percentChange: 'Relative change from old value to new value',
+  linearRegression: 'Slope, intercept and R² from two numeric lists',
+  bar: 'Bar chart of a list or object',
+  pie: 'Pie chart of a list or object',
+  line: 'Line chart of a list or object',
   sqrt: 'Square root',
   cbrt: 'Cube root',
   root: 'Nth root',
@@ -192,6 +207,12 @@ export function tokenizeForHighlighting(source: string): HighlightToken[] {
       continue
     }
 
+    const color = rest.match(/^#(?:[a-f\d]{6}|[a-f\d]{3})(?=[ \t]+to[ \t]+(?:rgb|hsl|hex)\b)/i)
+    if (color) {
+      tokens.push({ kind: 'number', value: color[0] })
+      cursor += color[0].length
+      continue
+    }
     const comment = rest.match(/^#[^\n]*/)
     if (comment) {
       tokens.push({ kind: 'comment', value: comment[0] })
@@ -259,14 +280,14 @@ export function tokenizeForHighlighting(source: string): HighlightToken[] {
         ),
       )
       const startsRightOperand = Boolean(following && /[\p{L}\p{N}_.([]/u.test(following))
-      if (followsValue && !startsRightOperand) {
+      if (followsValue && (!startsRightOperand || /^%\s*of\b/i.test(rest))) {
         tokens.push({ kind: 'unit', value: character })
         cursor += 1
         continue
       }
     }
     tokens.push({
-      kind: '+-*/^%!=(),.[]{}×÷'.includes(character) ? 'operator' : 'text',
+      kind: '+-*/^%!=(),.[]{}×÷<>'.includes(character) ? 'operator' : 'text',
       value: character,
     })
     cursor += 1

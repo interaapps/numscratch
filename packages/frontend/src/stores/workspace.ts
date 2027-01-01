@@ -4,6 +4,7 @@ import type { Subscription } from 'rxjs'
 import { DEFAULT_CURRENCY_RATES_PER_USD } from '@numscratch/math-engine'
 import {
   getDocumentDatabase,
+  type Organization,
   type NumscratchCollection,
   type NumscratchDocumentData,
 } from '@/database/documents'
@@ -48,7 +49,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const owners = new Set([LOCAL_OWNER, ...(user.value ? [user.value.id] : [])])
     return allDocuments.value
       .filter((document) => owners.has(document.ownerId))
-      .sort((left, right) => right.updatedAt - left.updatedAt || left.title.localeCompare(right.title))
+      .map(document => pendingContent.has(document.id) ? { ...document, content: pendingContent.get(document.id)! } : document)
+      .sort((left, right) => Number(!!right.organization?.pinned) - Number(!!left.organization?.pinned) ||
+        right.updatedAt - left.updatedAt || left.title.localeCompare(right.title))
   })
 
   const activeDocument = computed(() => {
@@ -56,10 +59,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       visibleDocuments.value.find((candidate) => candidate.id === activeDocumentId.value) ??
       visibleDocuments.value[0] ??
       null
-    if (!document) return null
-
-    const draft = pendingContent.get(document.id)
-    return draft === undefined ? document : { ...document, content: draft }
+    return document
   })
 
   async function initialize(): Promise<void> {
@@ -238,11 +238,13 @@ f(x) = x^2 # click on the result to see a chart
     content: string,
     title: string,
     ownerId: string,
+    organization?: Organization,
   ): Promise<NumscratchDocumentData> {
     if (!collection) throw new Error('Local database is not ready')
     const now = Date.now()
     const document: NumscratchDocumentData = {
       id: crypto.randomUUID(),
+      ...(organization ? { organization } : {}),
       ownerId,
       title,
       content,
@@ -252,6 +254,22 @@ f(x) = x^2 # click on the result to see a chart
     }
     await collection.insert(document)
     return document
+  }
+
+  async function duplicateDocument(id: string): Promise<string | undefined> {
+    const original = visibleDocuments.value.find(item => item.id === id)
+    if (!original) return
+    const copy = await insertDocument(original.content, original.title.slice(0, 248) + ' (copy)',
+      original.ownerId, original.organization && { ...original.organization, pinned: false, favorite: false })
+    selectDocument(copy.id)
+    return copy.id
+  }
+
+  async function organizeDocument(id: string, organization: Organization): Promise<void> {
+    if (!visibleDocuments.value.some(item => item.id === id)) return
+    const document = await collection?.findOne(id).exec()
+    if (!document) return
+    await document.incrementalPatch({ organization, updatedAt: Date.now(), revision: crypto.randomUUID() })
   }
 
   async function deleteDocument(id: string): Promise<void> {
@@ -363,6 +381,8 @@ f(x) = x^2 # click on the result to see a chart
     acceptMigration,
     declineMigration,
     createDocument,
+    duplicateDocument,
+    organizeDocument,
     deleteDocument,
     selectDocument,
     queueDocumentContent,

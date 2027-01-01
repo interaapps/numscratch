@@ -8,7 +8,7 @@ export type DimensionKey =
   | 'angle'
   | 'currency'
 
-export type Dimension = Record<DimensionKey, number>
+export type Dimension = Record<DimensionKey, number> & Record<`custom:${string}`, number>
 
 export interface DisplayUnit {
   symbol: string
@@ -67,7 +67,15 @@ export interface ObjectValue {
   entries: Record<string, RuntimeValue>
 }
 
+export interface ColorValue {
+  kind: 'color'
+  channels: [number, number, number]
+  format: 'rgb' | 'hex' | 'hsl'
+}
+
 export type RuntimeValue =
+  | ColorValue
+  | { kind: 'zoned'; text: string }
   | QuantityValue
   | CurrencyValue
   | DateValue
@@ -88,6 +96,7 @@ export interface DateExpression {
 }
 
 export interface IdentifierExpression {
+  position?: number
   type: 'identifier'
   name: string
   /** Unit syntax created by implicit adjacency, for example `5 hours`. */
@@ -119,6 +128,7 @@ export interface FactorialExpression {
 }
 
 export interface CallExpression {
+  position?: number
   type: 'call'
   name: string
   arguments: Expression[]
@@ -142,6 +152,9 @@ export interface MemberExpression {
 }
 
 export type Expression =
+  | { type: 'lambda'; parameter: string; body: Expression }
+  | { type: 'clock'; source: string }
+  | { type: 'color'; hex: string }
   | NumberExpression
   | DateExpression
   | IdentifierExpression
@@ -164,6 +177,7 @@ export interface ExpressionStatement {
 }
 
 export interface AssignmentStatement {
+  unit?: boolean
   kind: 'assignment'
   name: string
   expression: Expression
@@ -207,6 +221,8 @@ export interface LineResult {
   formatted: string
   error?: string
   definition?: string
+  dependencies?: number[]
+  chart?: 'pie' | 'bar' | 'line'
 }
 
 export interface EvaluationStats {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { EChartsOption } from 'echarts'
-import { LineChart } from 'echarts/charts'
+import { BarChart, PieChart, LineChart } from 'echarts/charts'
 import {
   AriaComponent,
   DataZoomComponent,
@@ -17,6 +17,8 @@ import AppDialog from '@/components/AppDialog.vue'
 
 use([
   CanvasRenderer,
+  BarChart,
+  PieChart,
   LineChart,
   GridComponent,
   TooltipComponent,
@@ -40,7 +42,7 @@ const accessibleOption = computed<EChartsOption | undefined>(() => {
   return {
     ...props.option,
     backgroundColor: 'transparent',
-    color: [isDark.value ? '#34d399' : '#047857'],
+    color: props.option.color ?? [isDark.value ? '#34d399' : '#047857'],
     aria: {
       enabled: true,
       description: `${props.title}. ${props.subtitle}`,
