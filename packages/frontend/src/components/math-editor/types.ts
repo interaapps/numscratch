@@ -1,3 +1,5 @@
+export type AnalysisMode = 'What-if' | 'Goal seek' | 'Rename'
+
 export interface EditorSuggestion {
   label: string
   insertText: string
